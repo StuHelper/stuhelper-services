@@ -1,0 +1,4238 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "StuHelper Notifications",
+    "version": "0.8.0",
+    "description": "仅访问本人通知；业务、安全、账号通知始终开启。支持 Bearer 令牌或宿主会话 Cookie（Cookie 写请求由宿主同时执行 CSRF 防护）。时间使用 UTC RFC3339。"
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "description": "分页返回本人未到保留期限的通知，按当前权限补充内容名称和评论所属根评价 ID。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在或不属于本人",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "description": "不透明游标，按最近动态时间（updated_at）和 ID 倒序；不包含快照隔离保证。"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          },
+          {
+            "name": "box",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Box"
+            },
+            "description": "按通知中心分箱过滤：interaction（互动）、review（审核与举报）、verification（认证）、system（系统）。"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "interaction",
+                "business",
+                "security",
+                "account"
+              ]
+            },
+            "description": "按通知底层类别过滤。"
+          },
+          {
+            "name": "unread_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "仅返回未到保留期限的未读通知（read_at 为 null）。"
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "operationId": "getUnreadCount",
+        "description": "返回本人未到保留期限的未读总数及分箱、通知类型统计。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在或不属于本人",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/{id}/read": {
+      "post": {
+        "operationId": "markRead",
+        "description": "记录本人未到保留期限的通知的首次已读时间。",
+        "responses": {
+          "200": {
+            "description": "已读状态已提交，返回操作后本人的全部未读统计。重复请求保留首次已读时间。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在、不属于本人或已到保留期限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/api/v1/notifications/{id}": {
+      "delete": {
+        "operationId": "deleteNotification",
+        "responses": {
+          "200": {
+            "description": "通知已删除，返回操作后本人的全部未读统计。保留投递去重记录，原事件重放不恢复通知。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在、已删除或不属于本人",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "operationId": "markAllRead",
+        "description": "按筛选条件标记本人未到保留期限的未读通知。",
+        "responses": {
+          "200": {
+            "description": "已读状态已提交，返回操作后本人的全部未读统计，统计范围不受写入筛选限制。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在或不属于本人",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "box",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Box"
+            },
+            "description": "可选按分箱批量标为已读。省略时处理全部分箱。"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "interaction",
+                "business",
+                "security",
+                "account"
+              ]
+            },
+            "description": "可选按通知类别批量标为已读。"
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/preferences": {
+      "get": {
+        "operationId": "getPreferences",
+        "description": "读取回复与点赞的当前通知偏好。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在或不属于本人",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setPreferences",
+        "description": "更新提交的回复或点赞偏好，返回两项当前值。",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问或请求人账号已注销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在或不属于本人",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/admin/settings": {
+      "get": {
+        "operationId": "getNotificationSettings",
+        "description": "读取全站当前通知留存和聚合策略。实时核验 notifications.configure。",
+        "responses": {
+          "200": {
+            "description": "当前策略",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "配置依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateNotificationSettings",
+        "description": "保存新修订并自动记录操作人、时间和前后值。缩短留存后，超期通知立即从收件箱消失，并由清理任务删除。实时核验 notifications.configure。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的修订或原幂等回执",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效参数",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "修订已变化或幂等键冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "配置依赖暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Target": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "review",
+              "comment",
+              "resource",
+              "resource_request",
+              "report",
+              "moderation_appeal",
+              "verification_application",
+              "teacher_application",
+              "verification_credential",
+              "verification_removal_request",
+              "verification_operation",
+              "group_membership",
+              "storage_contribution",
+              "billing_order",
+              "teacher_homepage_request"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "source_module",
+          "target",
+          "title_key",
+          "title_params",
+          "created_at",
+          "read_at",
+          "target_status",
+          "count"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "interaction",
+              "business",
+              "security",
+              "account"
+            ]
+          },
+          "source_module": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "title_key": {
+            "$ref": "#/components/schemas/TitleKey"
+          },
+          "title_params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "标题参数见 x-title-catalog。允许的标题按当前权限返回内容名称和名称状态，可访问的评论可附带所属根评价 ID。适用的通知可附带 reason_code。"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "最近一次通知发生或窗口内聚合更新时间；首次写入与 created_at 相同。"
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "target_status": {
+            "type": "string",
+            "enum": [
+              "accessible",
+              "inaccessible",
+              "unavailable"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        },
+        "allOf": [
+          {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InteractionReplyTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/InteractionLikeTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ContentApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ContentRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ContentRemovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceRemovalApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceRemovalRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ReportApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ReportRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ReportContentReviewedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/StudentVerificationApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/StudentVerificationRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/IdentityVerificationApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/IdentityVerificationRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/VerificationRevocationApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/VerificationRevocationRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/VerificationDeletionApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/VerificationDeletionRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/TeacherVerificationApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/TeacherVerificationRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/StudentVerificationRevokedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/ContentDraftExpiringTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/StudentVerificationSupplementRequiredTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/TeacherVerificationSupplementRequiredTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/AppealApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/AppealRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/GroupMembershipGraceExpiringTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/StorageContributionExitCompletedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/BillingTopupReviewRequiredTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/BillingRefundCompletedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/BillingRefundRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/TeacherHomepageRequestApprovedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/TeacherHomepageRequestRejectedTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/SystemNoticeTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/SystemSecurityTitlePayload"
+              },
+              {
+                "$ref": "#/components/schemas/SystemAccountTitlePayload"
+              }
+            ]
+          }
+        ]
+      },
+      "Page": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "Box": {
+        "type": "string",
+        "enum": [
+          "interaction",
+          "review",
+          "verification",
+          "system"
+        ],
+        "description": "通知中心分箱标识。"
+      },
+      "UnreadByBox": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "interaction",
+          "review",
+          "verification",
+          "system"
+        ],
+        "properties": {
+          "interaction": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "review": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "verification": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "system": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UnreadByType": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "interaction",
+          "business",
+          "security",
+          "account"
+        ],
+        "properties": {
+          "interaction": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "business": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "security": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "account": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Unread": {
+        "type": "object",
+        "description": "未读总数、分箱统计和按通知类型统计。",
+        "required": [
+          "count",
+          "by_box",
+          "by_type"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "by_box": {
+            "$ref": "#/components/schemas/UnreadByBox"
+          },
+          "by_type": {
+            "$ref": "#/components/schemas/UnreadByType"
+          }
+        }
+      },
+      "Preferences": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reply_enabled",
+          "like_enabled"
+        ],
+        "properties": {
+          "reply_enabled": {
+            "type": "boolean",
+            "description": "评论回复通知独立开关，默认 true。"
+          },
+          "like_enabled": {
+            "type": "boolean",
+            "description": "点赞通知独立开关，默认 true。"
+          }
+        }
+      },
+      "PreferencesUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "reply_enabled": {
+            "type": "boolean",
+            "description": "评论回复通知独立开关。"
+          },
+          "like_enabled": {
+            "type": "boolean",
+            "description": "点赞通知独立开关。"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "TitleKey": {
+        "type": "string",
+        "enum": [
+          "notifications.interaction.reply",
+          "notifications.interaction.like",
+          "notifications.content.approved",
+          "notifications.content.rejected",
+          "notifications.content.removed",
+          "notifications.resource_removal.approved",
+          "notifications.resource_removal.rejected",
+          "notifications.report.approved",
+          "notifications.report.rejected",
+          "notifications.report.content_reviewed",
+          "notifications.student_verification.approved",
+          "notifications.student_verification.rejected",
+          "notifications.identity_verification.approved",
+          "notifications.identity_verification.rejected",
+          "notifications.verification_revocation.approved",
+          "notifications.verification_revocation.rejected",
+          "notifications.verification_deletion.approved",
+          "notifications.verification_deletion.rejected",
+          "notifications.teacher_verification.approved",
+          "notifications.teacher_verification.rejected",
+          "notifications.student_verification.revoked",
+          "notifications.content.draft_expiring",
+          "notifications.student_verification.supplement_required",
+          "notifications.teacher_verification.supplement_required",
+          "notifications.appeal.approved",
+          "notifications.appeal.rejected",
+          "notifications.group_membership.grace_expiring",
+          "notifications.storage_contribution.exit_completed",
+          "notifications.billing.topup_review_required",
+          "notifications.billing.refund_completed",
+          "notifications.billing.refund_rejected",
+          "notifications.teacher_homepage_request.approved",
+          "notifications.teacher_homepage_request.rejected",
+          "notifications.system.notice",
+          "notifications.system.security",
+          "notifications.system.account"
+        ],
+        "description": "封闭标题键目录，详见 x-title-catalog 和各 TitlePayload。互动复数参数 count 使用通知顶层 count（整数），禁止由 Consumer 传入 title_params。"
+      },
+      "ReasonCode": {
+        "type": "string",
+        "enum": [
+          "duplicate_material",
+          "copyright_claim",
+          "community_guidelines",
+          "off_topic",
+          "privacy_exposure",
+          "low_quality",
+          "author_request",
+          "insufficient_evidence",
+          "expired_document",
+          "unclear_material",
+          "identity_mismatch",
+          "ineligible_status",
+          "eligibility_revoked",
+          "duplicate_binding",
+          "policy_violation",
+          "payment_channel_rejected"
+        ],
+        "description": "封闭原因码枚举，由客户端八语言字典翻译，禁止传入自由文本或审核员备注。"
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "read_retention_seconds",
+          "unread_retention_seconds",
+          "aggregation_seconds",
+          "revision"
+        ],
+        "properties": {
+          "read_retention_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15552000,
+            "description": "已读通知自首次已读起的留存秒数。"
+          },
+          "unread_retention_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31536000,
+            "description": "未读通知自创建起的留存秒数。"
+          },
+          "aggregation_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31536000,
+            "description": "互动聚合窗口秒数，最大为未读通知留存。"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "读取返回的当前修订。更新时提交预期修订。"
+          }
+        }
+      },
+      "InteractionReplyTitlePayload": {
+        "type": "object",
+        "description": "收到回复",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.interaction.reply"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "interaction"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "content_id",
+              "content_name",
+              "content_name_state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "InteractionLikeTitlePayload": {
+        "type": "object",
+        "description": "收到点赞",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.interaction.like"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "interaction"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "content_id",
+              "content_name",
+              "content_name_state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "ContentApprovedTitlePayload": {
+        "type": "object",
+        "description": "内容审核通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.content.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "content_id",
+              "content_name",
+              "content_name_state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "ContentRejectedTitlePayload": {
+        "type": "object",
+        "description": "内容审核驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.content.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "content_id",
+              "content_name",
+              "content_name_state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "ContentRemovedTitlePayload": {
+        "type": "object",
+        "description": "内容下架",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.content.removed"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "content_id",
+              "content_name",
+              "content_name_state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "ResourceRemovalApprovedTitlePayload": {
+        "type": "object",
+        "description": "资料下架申请通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.resource_removal.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "resource_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "ResourceRemovalRejectedTitlePayload": {
+        "type": "object",
+        "description": "资料下架申请驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.resource_removal.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "resource_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "ReportApprovedTitlePayload": {
+        "type": "object",
+        "description": "举报处理通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.report.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "report",
+                  "resource_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "report_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "report_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "ReportRejectedTitlePayload": {
+        "type": "object",
+        "description": "举报处理驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.report.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "report",
+                  "resource_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "report_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "report_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "ReportContentReviewedTitlePayload": {
+        "type": "object",
+        "description": "被举报内容的作者查看已处理回执",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.report.content_reviewed"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "report"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "report_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "report_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "StudentVerificationApprovedTitlePayload": {
+        "type": "object",
+        "description": "学生认证通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.student_verification.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_application"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "application_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "StudentVerificationRejectedTitlePayload": {
+        "type": "object",
+        "description": "学生认证驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.student_verification.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_application"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "application_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "IdentityVerificationApprovedTitlePayload": {
+        "type": "object",
+        "description": "实名核验通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.identity_verification.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_operation"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "operation_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "IdentityVerificationRejectedTitlePayload": {
+        "type": "object",
+        "description": "实名核验驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.identity_verification.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_operation"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "operation_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "VerificationRevocationApprovedTitlePayload": {
+        "type": "object",
+        "description": "认证撤销申请通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.verification_revocation.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_removal_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "VerificationRevocationRejectedTitlePayload": {
+        "type": "object",
+        "description": "认证撤销申请驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.verification_revocation.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_removal_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "VerificationDeletionApprovedTitlePayload": {
+        "type": "object",
+        "description": "认证删除申请通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.verification_deletion.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_removal_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "VerificationDeletionRejectedTitlePayload": {
+        "type": "object",
+        "description": "认证删除申请驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.verification_deletion.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_removal_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "TeacherVerificationApprovedTitlePayload": {
+        "type": "object",
+        "description": "教师认证通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.teacher_verification.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "teacher_application"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "application_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "TeacherVerificationRejectedTitlePayload": {
+        "type": "object",
+        "description": "教师认证驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.teacher_verification.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "teacher_application"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "application_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "StudentVerificationRevokedTitlePayload": {
+        "type": "object",
+        "description": "学生认证被撤销",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.student_verification.revoked"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_credential"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "credential_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "credential_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "ContentDraftExpiringTitlePayload": {
+        "type": "object",
+        "description": "撤回重编草稿即将过期",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.content.draft_expiring"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "content_id",
+              "content_name",
+              "content_name_state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              }
+            }
+          }
+        }
+      },
+      "StudentVerificationSupplementRequiredTitlePayload": {
+        "type": "object",
+        "description": "学生认证需补充材料",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.student_verification.supplement_required"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "verification_application"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "application_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "TeacherVerificationSupplementRequiredTitlePayload": {
+        "type": "object",
+        "description": "教师认证需补充材料",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.teacher_verification.supplement_required"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "teacher_application"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "application_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "application_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "AppealApprovedTitlePayload": {
+        "type": "object",
+        "description": "审核申诉通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.appeal.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "moderation_appeal"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "appeal_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "appeal_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "AppealRejectedTitlePayload": {
+        "type": "object",
+        "description": "审核申诉驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.appeal.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "moderation_appeal"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "appeal_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "appeal_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "GroupMembershipGraceExpiringTitlePayload": {
+        "type": "object",
+        "description": "群准入资格宽限期即将到期",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.group_membership.grace_expiring"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "group_membership"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "group_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "group_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "StorageContributionExitCompletedTitlePayload": {
+        "type": "object",
+        "description": "存储贡献退出完成",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.storage_contribution.exit_completed"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "storage_contribution"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "contribution_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "contribution_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "BillingTopupReviewRequiredTitlePayload": {
+        "type": "object",
+        "description": "充值订单转人工核查",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.billing.topup_review_required"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "billing_order"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "order_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "order_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "BillingRefundCompletedTitlePayload": {
+        "type": "object",
+        "description": "退款打款完成",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.billing.refund_completed"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "billing_order"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "order_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "order_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "BillingRefundRejectedTitlePayload": {
+        "type": "object",
+        "description": "退款申请驳回",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.billing.refund_rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "billing_order"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "order_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "order_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "reason_code": {
+                "$ref": "#/components/schemas/ReasonCode"
+              }
+            }
+          }
+        }
+      },
+      "TeacherHomepageRequestApprovedTitlePayload": {
+        "type": "object",
+        "description": "教师主页修改申请已通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.teacher_homepage_request.approved"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "teacher_homepage_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "TeacherHomepageRequestRejectedTitlePayload": {
+        "type": "object",
+        "description": "教师主页修改申请未通过",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.teacher_homepage_request.rejected"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "teacher_homepage_request"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "request_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              }
+            }
+          }
+        }
+      },
+      "SystemNoticeTitlePayload": {
+        "type": "object",
+        "description": "系统通知",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.system.notice"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "business"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource",
+                  "resource_request",
+                  "report",
+                  "moderation_appeal",
+                  "verification_application",
+                  "teacher_application",
+                  "verification_credential",
+                  "verification_removal_request",
+                  "verification_operation",
+                  "group_membership",
+                  "storage_contribution",
+                  "billing_order"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "reference_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reference_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "SystemSecurityTitlePayload": {
+        "type": "object",
+        "description": "安全通知",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.system.security"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "security"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource",
+                  "resource_request",
+                  "report",
+                  "moderation_appeal",
+                  "verification_application",
+                  "teacher_application",
+                  "verification_credential",
+                  "verification_removal_request",
+                  "verification_operation",
+                  "group_membership",
+                  "storage_contribution",
+                  "billing_order"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "reference_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reference_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      },
+      "SystemAccountTitlePayload": {
+        "type": "object",
+        "description": "账号通知",
+        "required": [
+          "title_key",
+          "type",
+          "target",
+          "title_params"
+        ],
+        "properties": {
+          "title_key": {
+            "type": "string",
+            "enum": [
+              "notifications.system.account"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "account"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "comment",
+                  "resource",
+                  "resource_request",
+                  "report",
+                  "moderation_appeal",
+                  "verification_application",
+                  "teacher_application",
+                  "verification_credential",
+                  "verification_removal_request",
+                  "verification_operation",
+                  "group_membership",
+                  "storage_contribution",
+                  "billing_order"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "title_params": {
+            "type": "object",
+            "required": [
+              "reference_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reference_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+                "description": "事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。"
+              },
+              "content_name": {
+                "type": "string",
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。"
+              },
+              "content_name_state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "inaccessible",
+                  "unavailable"
+                ],
+                "readOnly": true,
+                "description": "available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。"
+              },
+              "context_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "readOnly": true,
+                "description": "可访问评论所属的根评价 ID，用于打开讨论上下文。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Bearer 令牌认证；浏览器端亦可由宿主通过会话 Cookie 认证并执行 CSRF 防护。"
+      }
+    }
+  },
+  "x-title-catalog": {
+    "notifications.interaction.reply": {
+      "description": "收到回复",
+      "type": "interaction",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource"
+      ],
+      "parameters": [
+        "content_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.interaction.like": {
+      "description": "收到点赞",
+      "type": "interaction",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource"
+      ],
+      "parameters": [
+        "content_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.content.approved": {
+      "description": "内容审核通过",
+      "type": "business",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource"
+      ],
+      "parameters": [
+        "content_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.content.rejected": {
+      "description": "内容审核驳回",
+      "type": "business",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource"
+      ],
+      "parameters": [
+        "content_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.content.removed": {
+      "description": "内容下架",
+      "type": "business",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource"
+      ],
+      "parameters": [
+        "content_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.resource_removal.approved": {
+      "description": "资料下架申请通过",
+      "type": "business",
+      "target_kinds": [
+        "resource_request"
+      ],
+      "parameters": [
+        "request_id"
+      ]
+    },
+    "notifications.resource_removal.rejected": {
+      "description": "资料下架申请驳回",
+      "type": "business",
+      "target_kinds": [
+        "resource_request"
+      ],
+      "parameters": [
+        "request_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.report.approved": {
+      "description": "举报处理通过",
+      "type": "business",
+      "target_kinds": [
+        "report",
+        "resource_request"
+      ],
+      "parameters": [
+        "report_id"
+      ]
+    },
+    "notifications.report.rejected": {
+      "description": "举报处理驳回",
+      "type": "business",
+      "target_kinds": [
+        "report",
+        "resource_request"
+      ],
+      "parameters": [
+        "report_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.report.content_reviewed": {
+      "description": "被举报内容的作者查看已处理回执",
+      "type": "business",
+      "target_kinds": [
+        "report"
+      ],
+      "parameters": [
+        "report_id"
+      ]
+    },
+    "notifications.student_verification.approved": {
+      "description": "学生认证通过",
+      "type": "business",
+      "target_kinds": [
+        "verification_application"
+      ],
+      "parameters": [
+        "application_id"
+      ]
+    },
+    "notifications.student_verification.rejected": {
+      "description": "学生认证驳回",
+      "type": "business",
+      "target_kinds": [
+        "verification_application"
+      ],
+      "parameters": [
+        "application_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.identity_verification.approved": {
+      "description": "实名核验通过",
+      "type": "account",
+      "target_kinds": [
+        "verification_operation"
+      ],
+      "parameters": [
+        "operation_id"
+      ]
+    },
+    "notifications.identity_verification.rejected": {
+      "description": "实名核验驳回",
+      "type": "account",
+      "target_kinds": [
+        "verification_operation"
+      ],
+      "parameters": [
+        "operation_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.verification_revocation.approved": {
+      "description": "认证撤销申请通过",
+      "type": "account",
+      "target_kinds": [
+        "verification_removal_request"
+      ],
+      "parameters": [
+        "request_id"
+      ]
+    },
+    "notifications.verification_revocation.rejected": {
+      "description": "认证撤销申请驳回",
+      "type": "account",
+      "target_kinds": [
+        "verification_removal_request"
+      ],
+      "parameters": [
+        "request_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.verification_deletion.approved": {
+      "description": "认证删除申请通过",
+      "type": "account",
+      "target_kinds": [
+        "verification_removal_request"
+      ],
+      "parameters": [
+        "request_id"
+      ]
+    },
+    "notifications.verification_deletion.rejected": {
+      "description": "认证删除申请驳回",
+      "type": "account",
+      "target_kinds": [
+        "verification_removal_request"
+      ],
+      "parameters": [
+        "request_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.teacher_verification.approved": {
+      "description": "教师认证通过",
+      "type": "business",
+      "target_kinds": [
+        "teacher_application"
+      ],
+      "parameters": [
+        "application_id"
+      ]
+    },
+    "notifications.teacher_verification.rejected": {
+      "description": "教师认证驳回",
+      "type": "business",
+      "target_kinds": [
+        "teacher_application"
+      ],
+      "parameters": [
+        "application_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.student_verification.revoked": {
+      "description": "学生认证被撤销",
+      "type": "account",
+      "target_kinds": [
+        "verification_credential"
+      ],
+      "parameters": [
+        "credential_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.content.draft_expiring": {
+      "description": "撤回重编草稿即将过期",
+      "type": "business",
+      "target_kinds": [
+        "review"
+      ],
+      "parameters": [
+        "content_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state"
+      ]
+    },
+    "notifications.student_verification.supplement_required": {
+      "description": "学生认证需补充材料",
+      "type": "business",
+      "target_kinds": [
+        "verification_application"
+      ],
+      "parameters": [
+        "application_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.teacher_verification.supplement_required": {
+      "description": "教师认证需补充材料",
+      "type": "business",
+      "target_kinds": [
+        "teacher_application"
+      ],
+      "parameters": [
+        "application_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.appeal.approved": {
+      "description": "审核申诉通过",
+      "type": "business",
+      "target_kinds": [
+        "moderation_appeal"
+      ],
+      "parameters": [
+        "appeal_id"
+      ]
+    },
+    "notifications.appeal.rejected": {
+      "description": "审核申诉驳回",
+      "type": "business",
+      "target_kinds": [
+        "moderation_appeal"
+      ],
+      "parameters": [
+        "appeal_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.group_membership.grace_expiring": {
+      "description": "群准入资格宽限期即将到期",
+      "type": "business",
+      "target_kinds": [
+        "group_membership"
+      ],
+      "parameters": [
+        "group_id"
+      ]
+    },
+    "notifications.storage_contribution.exit_completed": {
+      "description": "存储贡献退出完成",
+      "type": "business",
+      "target_kinds": [
+        "storage_contribution"
+      ],
+      "parameters": [
+        "contribution_id"
+      ]
+    },
+    "notifications.billing.topup_review_required": {
+      "description": "充值订单转人工核查",
+      "type": "business",
+      "target_kinds": [
+        "billing_order"
+      ],
+      "parameters": [
+        "order_id"
+      ]
+    },
+    "notifications.billing.refund_completed": {
+      "description": "退款打款完成",
+      "type": "business",
+      "target_kinds": [
+        "billing_order"
+      ],
+      "parameters": [
+        "order_id"
+      ]
+    },
+    "notifications.billing.refund_rejected": {
+      "description": "退款申请驳回",
+      "type": "business",
+      "target_kinds": [
+        "billing_order"
+      ],
+      "parameters": [
+        "order_id"
+      ],
+      "optional_parameters": [
+        "reason_code"
+      ]
+    },
+    "notifications.teacher_homepage_request.approved": {
+      "description": "教师主页修改申请已通过",
+      "type": "business",
+      "target_kinds": [
+        "teacher_homepage_request"
+      ],
+      "parameters": [
+        "request_id"
+      ]
+    },
+    "notifications.teacher_homepage_request.rejected": {
+      "description": "教师主页修改申请未通过",
+      "type": "business",
+      "target_kinds": [
+        "teacher_homepage_request"
+      ],
+      "parameters": [
+        "request_id"
+      ]
+    },
+    "notifications.system.notice": {
+      "description": "系统通知",
+      "type": "business",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource",
+        "resource_request",
+        "report",
+        "moderation_appeal",
+        "verification_application",
+        "teacher_application",
+        "verification_credential",
+        "verification_removal_request",
+        "verification_operation",
+        "group_membership",
+        "storage_contribution",
+        "billing_order"
+      ],
+      "parameters": [
+        "reference_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.system.security": {
+      "description": "安全通知",
+      "type": "security",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource",
+        "resource_request",
+        "report",
+        "moderation_appeal",
+        "verification_application",
+        "teacher_application",
+        "verification_credential",
+        "verification_removal_request",
+        "verification_operation",
+        "group_membership",
+        "storage_contribution",
+        "billing_order"
+      ],
+      "parameters": [
+        "reference_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    },
+    "notifications.system.account": {
+      "description": "账号通知",
+      "type": "account",
+      "target_kinds": [
+        "review",
+        "comment",
+        "resource",
+        "resource_request",
+        "report",
+        "moderation_appeal",
+        "verification_application",
+        "teacher_application",
+        "verification_credential",
+        "verification_removal_request",
+        "verification_operation",
+        "group_membership",
+        "storage_contribution",
+        "billing_order"
+      ],
+      "parameters": [
+        "reference_id"
+      ],
+      "read_parameters": [
+        "content_name",
+        "content_name_state",
+        "context_id"
+      ]
+    }
+  },
+  "x-title-catalog-description": "parameters 和 optional_parameters 声明投递参数。read_parameters 由读取端按当前权限解析，禁止由事件生产者提交。名称随读取返回，由所属模块维护。"
+}
