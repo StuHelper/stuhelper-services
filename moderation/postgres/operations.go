@@ -3,7 +3,7 @@ package postgres
 import (
 	"encoding/json"
 	"fmt"
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 	"strings"
 	"time"
 )

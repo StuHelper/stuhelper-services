@@ -3,9 +3,9 @@ package moderation_test
 import (
 	"context"
 	"errors"
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/httpapi"
-	"github.com/StuHelper/stuhelper-moderation/sdk"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/httpapi"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 	"net/http"
 	"net/http/httptest"
 	"reflect"

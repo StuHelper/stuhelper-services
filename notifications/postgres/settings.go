@@ -9,7 +9,7 @@ import (
 	"errors"
 	"strconv"
 
-	n "github.com/StuHelper/stuhelper-notifications"
+	n "github.com/StuHelper/stuhelper-services/notifications"
 )
 
 const settingsFields = `revision,read_retention_seconds,unread_retention_seconds,aggregation_seconds`

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 	"net/http"
 	neturl "net/url"
 	"strconv"

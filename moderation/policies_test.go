@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/postgres"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres"
 )
 
 func TestEffectivePolicyAndAdminInitiatedReviewAreScoped(t *testing.T) {

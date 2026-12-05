@@ -6,7 +6,7 @@ import (
 	_ "embed"
 	"time"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 //go:embed activity_calendar_init.sql

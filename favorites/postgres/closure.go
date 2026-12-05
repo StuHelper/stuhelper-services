@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 	"strconv"
 	"strings"
 	"time"

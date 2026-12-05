@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/postgres"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"os"
 )

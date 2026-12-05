@@ -69,7 +69,7 @@ notifications 拥有站内通知、互动偏好、投递回执、修订和账号
 
 ## 标题键目录
 
-OpenAPI 的 TitleKey 是封闭枚举。x-title-catalog 提供键与类型、目标和参数的机器可读映射，scripts/generate.mjs 据此自动生成各 TitlePayload 子模式并校验一致性。Consumer 在写入前校验同一目录，目录外键、类型或目标不符、缺少或额外参数均返回 invalid_input。
+OpenAPI 的 TitleKey 是封闭枚举。x-title-catalog 提供键与类型、目标和参数的机器可读映射，仓库根目录的 `scripts/generate.mjs` 据此自动生成各 TitlePayload 子模式并校验一致性。Consumer 在写入前校验同一目录，目录外键、类型或目标不符、缺少或额外参数均返回 invalid_input。
 
 必填投递参数引用业务对象，长度为 1 至 64 位。首位为 ASCII 字母或数字，后续可包含点、下划线、冒号和短横线。姓名、学号、证件号、联系方式和正文不得用作参数。
 

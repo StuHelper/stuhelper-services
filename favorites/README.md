@@ -72,13 +72,6 @@ POST 请求须发送 `Content-Type: application/json` 和 `Idempotency-Key`，�
 
 backend 以 `STUHELPER_FAVORITES_CONFIG` 指向私有 JSON 文件的绝对路径，字段为 `database_dsn_file` 和 `connections`（2 至 32）。配置和 DSN 可采用 0600 普通文件或由 systemd 凭据目录交付。
 
-准备本地工具与隔离 PostgreSQL，执行以下命令。可用 `STUHELPER_TEST_PG_BIN` 指定 PostgreSQL 二进制目录。
-
-```sh
-make setup
-bash scripts/check-with-postgres.sh
-```
-
-脚本启动只接受本机 Unix socket 的临时数据库，设置 `STUHELPER_FAVORITES_TEST_DSN` 并执行 `make check`。已有隔离测试库时，可直接设置该环境变量后执行 `make check`。接口变更使用 `make generate` 更新生成结果。
+从仓库根目录运行统一检查，步骤见 [本地检查](../README.md#本地检查)。接口变更后，在根目录执行 `make generate` 更新 SDK。
 
 [模块清单](module.yaml) 的 `scenario_tests` 登记收藏、按目标查询、热门活动和账号注销的测试。检查范围与交付状态见 [收藏文档](docs/README.md)。

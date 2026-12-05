@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 func (r *Repository) ActivityTotals(ctx context.Context, kind string) ([]f.ActivityTotal, error) {

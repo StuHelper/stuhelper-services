@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	n "github.com/StuHelper/stuhelper-notifications"
-	"github.com/StuHelper/stuhelper-notifications/httpapi"
-	"github.com/StuHelper/stuhelper-notifications/postgres"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 )
 
 func TestNotificationSettingsLiveRevisionAndAudit(t *testing.T) {

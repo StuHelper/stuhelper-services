@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 // legacyActivity writes the same UTC bucket, clamped snapshot and envelope as

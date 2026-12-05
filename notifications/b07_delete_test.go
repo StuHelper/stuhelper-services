@@ -2,15 +2,15 @@ package notifications_test
 
 import (
 	"context"
-	"github.com/StuHelper/stuhelper-notifications/httpapi"
-	"github.com/StuHelper/stuhelper-notifications/sdk"
+	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
+	"github.com/StuHelper/stuhelper-services/notifications/sdk"
 	"github.com/google/uuid"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
 
-	n "github.com/StuHelper/stuhelper-notifications"
+	n "github.com/StuHelper/stuhelper-services/notifications"
 )
 
 func TestDeleteNotificationOwnershipIdempotencyAndNoResurrection(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 type resourceReviewContent struct {

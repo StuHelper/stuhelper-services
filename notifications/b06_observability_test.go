@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	n "github.com/StuHelper/stuhelper-notifications"
-	"github.com/StuHelper/stuhelper-notifications/postgres"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 	"os/exec"
 	"sync"
 	"testing"
@@ -219,7 +219,7 @@ func TestCatalogPayloadSchemaSynthesisFromXTitleCatalog(t *testing.T) {
 		`
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { synthesizeContract } from './scripts/generate.mjs';
+import { synthesizeContract } from '../scripts/notifications-title-catalog.mjs';
 
 const raw = fs.readFileSync('contracts/notifications.openapi.json', 'utf8');
 assert.equal(synthesizeContract(raw), raw, 'existing contract must round-trip identically');

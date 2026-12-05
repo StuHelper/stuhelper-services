@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 func TestSubmissionUsesCanonicalEvidenceDigest(t *testing.T) {

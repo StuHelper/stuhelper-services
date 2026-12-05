@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	n "github.com/StuHelper/stuhelper-notifications"
-	"github.com/StuHelper/stuhelper-notifications/postgres"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 )
 
 func TestReportReceiptUsesRecipientRoleAndOpaqueTarget(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	s "github.com/StuHelper/stuhelper-search"
-	"github.com/StuHelper/stuhelper-search/postgres"
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/postgres"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 

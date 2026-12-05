@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/httpapi"
-	"github.com/StuHelper/stuhelper-moderation/postgres"
-	"github.com/StuHelper/stuhelper-moderation/sdk"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/httpapi"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
 func TestFixedCategoriesAndRequiredOtherReason(t *testing.T) {

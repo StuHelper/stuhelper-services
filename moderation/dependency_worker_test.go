@@ -3,7 +3,7 @@ package moderation_test
 import (
 	"context"
 	"errors"
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 	"testing"
 	"time"
 )

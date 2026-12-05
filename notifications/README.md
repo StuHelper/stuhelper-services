@@ -12,16 +12,7 @@ updated: 2026-12-02
 
 ## 本地检查
 
-安装 `.go-version`、`.node-version` 和 `package.json` 指定的工具链及 PostgreSQL，以普通用户执行：
-
-```bash
-make setup
-bash scripts/check-with-postgres.sh
-```
-
-脚本在独立 Unix socket 上启动临时 PostgreSQL，执行 `make check` 并在退出时清理。通过 `STUHELPER_TEST_PG_BIN` 可指定 PostgreSQL 程序目录。直接运行 `make check` 时，`STUHELPER_NOTIFICATIONS_TEST_DSN` 必须指向隔离测试服务器。
-
-检查使用 `GOWORK=off`，覆盖生成一致性、仓库规则、文档、SQL 边界、场景登记、Go race 测试、构建和工作流配置。修改 OpenAPI 后执行 `make generate` 同步 SDK。需要暂存区检查时执行 `pnpm run hooks`。
+从仓库根目录运行统一检查，步骤见 [本地检查](../README.md#本地检查)。修改 OpenAPI 后，在根目录执行 `make generate` 同步 SDK。
 
 ## Backend 装配
 

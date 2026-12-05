@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-platform/account"
 	"github.com/StuHelper/stuhelper-platform/admin"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 )
 
 type userDirectory struct {

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-platform/admin"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 )
 
 func TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 	"time"
 )
 

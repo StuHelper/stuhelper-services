@@ -2,8 +2,8 @@ package favorites_test
 
 import (
 	"context"
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/postgres"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"os"

@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 )
 
 // ConfirmHiddenRevision proves that this subscriber applied the source's terminal

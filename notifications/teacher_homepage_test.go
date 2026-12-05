@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	n "github.com/StuHelper/stuhelper-notifications"
-	"github.com/StuHelper/stuhelper-notifications/httpapi"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
 )
 
 func TestTeacherHomepageNotificationPagingUnreadAndBulkRead(t *testing.T) {

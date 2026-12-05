@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	n "github.com/StuHelper/stuhelper-notifications"
-	"github.com/StuHelper/stuhelper-notifications/httpapi"
-	"github.com/StuHelper/stuhelper-notifications/sdk"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
+	"github.com/StuHelper/stuhelper-services/notifications/sdk"
 )
 
 func TestHTTPRouteMatchingStrictQueryParamsAndSDKTypes(t *testing.T) {

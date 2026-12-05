@@ -3,7 +3,7 @@ package postgres
 import (
 	"database/sql"
 	"errors"
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 	"math"
 	"time"
 )

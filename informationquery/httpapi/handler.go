@@ -4,8 +4,8 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-platform/account"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 	"io"
 	"mime"
 	"net/http"

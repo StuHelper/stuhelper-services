@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/sdk"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
 func submissionInput(raw json.RawMessage) (m.Submission, error) {

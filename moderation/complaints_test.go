@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 	"sync"
 	"testing"
 	"time"

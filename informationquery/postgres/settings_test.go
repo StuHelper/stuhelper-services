@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	iq "github.com/StuHelper/stuhelper-information-query"
-	"github.com/StuHelper/stuhelper-information-query/postgres"
 	"github.com/StuHelper/stuhelper-platform/account"
 	"github.com/StuHelper/stuhelper-platform/admin"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
+	"github.com/StuHelper/stuhelper-services/informationquery/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

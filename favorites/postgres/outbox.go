@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	m "github.com/StuHelper/stuhelper-favorites"
+	m "github.com/StuHelper/stuhelper-services/favorites"
 	"time"
 )
 

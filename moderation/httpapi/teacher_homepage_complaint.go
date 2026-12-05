@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 func includeTeacherHomepage(r *http.Request) (bool, error) {

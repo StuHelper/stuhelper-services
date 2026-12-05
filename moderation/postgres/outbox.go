@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 const pendingOutboxQuery = `SELECT data FROM moderation.outbox WHERE sent_at IS NULL AND NOT (data->>'subject' = ANY($2::text[])) ORDER BY data->>'subject', (data->'data'->>'revision')::bigint, id LIMIT $1`

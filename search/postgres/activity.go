@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
-	s "github.com/StuHelper/stuhelper-search"
-	"github.com/StuHelper/stuhelper-search/internal/activityday"
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/internal/activityday"
 )
 
 func putActivity(ctx context.Context, tx *sql.Tx, d s.ActivitySnapshot, equal bool) error {

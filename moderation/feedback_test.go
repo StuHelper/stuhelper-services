@@ -3,8 +3,8 @@ package moderation_test
 import (
 	"context"
 	"errors"
-	f "github.com/StuHelper/stuhelper-moderation/feedback"
-	pg "github.com/StuHelper/stuhelper-moderation/postgres"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
+	pg "github.com/StuHelper/stuhelper-services/moderation/postgres"
 	"io"
 	"strings"
 	"sync"

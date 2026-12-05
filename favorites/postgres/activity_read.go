@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	m "github.com/StuHelper/stuhelper-favorites"
+	m "github.com/StuHelper/stuhelper-services/favorites"
 	"strconv"
 	"strings"
 	"time"

@@ -6,7 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"slices"

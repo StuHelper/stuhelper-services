@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	n "github.com/StuHelper/stuhelper-notifications"
+	n "github.com/StuHelper/stuhelper-services/notifications"
 )
 
 // RecordClosureCompletion sets the retention anchor using the durable completion fact from the host.

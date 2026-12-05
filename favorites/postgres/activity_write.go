@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	m "github.com/StuHelper/stuhelper-favorites"
+	m "github.com/StuHelper/stuhelper-services/favorites"
 	"time"
 )
 

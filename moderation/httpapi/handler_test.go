@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 func TestAuthenticationFailureKeepsItsStatus(t *testing.T) {

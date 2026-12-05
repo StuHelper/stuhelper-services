@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/StuHelper/stuhelper-search/internal/activityday"
+	"github.com/StuHelper/stuhelper-services/search/internal/activityday"
 )
 
 type activityWindowVerifier interface {

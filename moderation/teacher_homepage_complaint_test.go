@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/httpapi"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/httpapi"
 )
 
 type teacherComplaintContent struct {

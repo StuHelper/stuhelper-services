@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 	"sort"
 	"sync"
 	"testing"

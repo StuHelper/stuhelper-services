@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	n "github.com/StuHelper/stuhelper-notifications"
-	"github.com/StuHelper/stuhelper-notifications/postgres"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 )
 
 func TestRetentionBoundariesAfterPublishedSchemaMigration(t *testing.T) {

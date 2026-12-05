@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	moderation "github.com/StuHelper/stuhelper-moderation"
+	moderation "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 // CheckRuntime rejects migration identities and privileges crossing module schemas.

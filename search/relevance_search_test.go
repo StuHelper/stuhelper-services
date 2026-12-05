@@ -3,7 +3,7 @@ package search_test
 import (
 	"context"
 	"errors"
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 	"testing"
 )
 

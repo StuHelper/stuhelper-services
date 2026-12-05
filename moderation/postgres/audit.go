@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 var _ m.AuditReader = (*Repository)(nil)

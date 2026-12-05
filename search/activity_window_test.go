@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 )
 
 type recordingActivitySource struct {

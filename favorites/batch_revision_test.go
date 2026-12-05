@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 func itemRevisions(items ...f.Item) []f.ItemRevision {

@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/StuHelper/stuhelper-moderation/sdk"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
 type Service struct {

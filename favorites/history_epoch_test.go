@@ -3,8 +3,8 @@ package favorites_test
 import (
 	"context"
 	"database/sql"
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/postgres"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"testing"
 )
 

@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/postgres"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"os"
 	"testing"
 )

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	n "github.com/StuHelper/stuhelper-notifications"
+	n "github.com/StuHelper/stuhelper-services/notifications"
 )
 
 func TestTitleCatalogAdmissionAndRejectedWrites(t *testing.T) {

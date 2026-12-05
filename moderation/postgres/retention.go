@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"time"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 var _ m.MaintenanceRepository = (*Repository)(nil)

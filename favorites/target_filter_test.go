@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/httpapi"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/httpapi"
 )
 
 func TestFavoritesTargetFilterOwnershipValidationAndPagination(t *testing.T) {

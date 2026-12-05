@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"github.com/StuHelper/stuhelper-moderation/postgres"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"os"

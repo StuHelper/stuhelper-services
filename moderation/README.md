@@ -78,12 +78,9 @@ Backend 启用审核模块后在启动时执行一轮清理，此后每小时执
 
 ## 本地检查
 
-```sh
-make setup
-bash scripts/check-with-postgres.sh
-```
+从仓库根目录运行统一检查，步骤见 [本地检查](../README.md#本地检查)。
 
-以 `contracts/moderation.openapi.json` 为 HTTP 契约来源，执行 `make generate` 更新 SDK。迁移身份与运行身份分离，模块访问自己的 `moderation` schema。
+以 `contracts/moderation.openapi.json` 为 HTTP 契约来源，在根目录执行 `make generate` 更新 SDK。迁移身份与运行身份分离，模块访问自己的 `moderation` schema。
 
 `module.yaml` 的 `scenario_tests` 使用 `文件#测试函数` 指向实际测试。CI 在隔离 PostgreSQL 上验证准入、处置幂等、追评和复核、投递与审计、数据到期清理及反馈流程。
 

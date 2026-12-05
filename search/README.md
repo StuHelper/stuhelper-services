@@ -14,11 +14,4 @@ HTTP 接口采用 OpenAPI 0.4.0，Go 和 TypeScript SDK 位于 [sdk](sdk)。HTTP
 - [装配指南](docs/guide/integration.md)说明来源端口、数据库权限和事件投递。
 - [实施状态](docs/development/implementation.md)记录场景覆盖、生产启用情况和待验证事项。
 
-```bash
-make setup
-bash scripts/check-with-postgres.sh
-```
-
-检查脚本创建仅监听独立 Unix socket 的 PostgreSQL 集群，采用内建 `C.UTF-8` locale，退出时清理。默认从 Debian 系的 `postgresql` 软件包定位程序，也可用 `STUHELPER_TEST_PG_BIN` 指定二进制目录。
-
-修改 OpenAPI 后运行 `make generate`。使用 `pnpm run hooks` 安装 Lefthook。
+从仓库根目录运行统一检查，步骤见 [本地检查](../README.md#本地检查)。修改 OpenAPI 后，在根目录运行 `make generate`。

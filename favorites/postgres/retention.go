@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 // PruneExpired removes at most limit rows per class and returns their committed total.

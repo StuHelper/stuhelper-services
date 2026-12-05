@@ -3,8 +3,8 @@ package moderation_test
 import (
 	"context"
 	"errors"
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/postgres"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres"
 	"github.com/jackc/pgx/v5/pgconn"
 	"testing"
 	"time"

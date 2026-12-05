@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 func TestClosureDeletesCollectionsAtomicallyAndPreventsResurrection(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	f "github.com/StuHelper/stuhelper-moderation/feedback"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
 	"github.com/google/uuid"
 	"strings"
 	"time"

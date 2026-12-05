@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	f "github.com/StuHelper/stuhelper-moderation/feedback"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
 	"testing"
 	"time"
 
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"os"

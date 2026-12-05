@@ -3,8 +3,8 @@ package informationquery_test
 import (
 	"context"
 	"errors"
-	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-platform/account"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 	"strings"
 	"testing"
 )

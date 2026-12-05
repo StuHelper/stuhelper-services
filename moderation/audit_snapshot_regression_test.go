@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	m "github.com/StuHelper/stuhelper-moderation"
-	f "github.com/StuHelper/stuhelper-moderation/feedback"
-	pg "github.com/StuHelper/stuhelper-moderation/postgres"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
+	pg "github.com/StuHelper/stuhelper-services/moderation/postgres"
 	"testing"
 	"time"
 )

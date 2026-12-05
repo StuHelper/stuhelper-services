@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/postgres"
-	"github.com/StuHelper/stuhelper-favorites/postgres/testdb"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres/testdb"
 )
 
 func TestLegacyStoredAliasesUseCanonicalFavoriteIdentity(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	iq "github.com/StuHelper/stuhelper-information-query"
 	"github.com/StuHelper/stuhelper-platform/account"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 )
 
 func TestBatchPreviewEchoAndLengthForEveryLeadKind(t *testing.T) {

@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 	"testing"
 )
 

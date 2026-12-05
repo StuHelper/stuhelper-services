@@ -7,7 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	m "github.com/StuHelper/stuhelper-moderation"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"time"

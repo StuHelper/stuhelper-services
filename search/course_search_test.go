@@ -2,8 +2,8 @@ package search_test
 
 import (
 	"context"
-	s "github.com/StuHelper/stuhelper-search"
-	"github.com/StuHelper/stuhelper-search/postgres"
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/postgres"
 	"testing"
 )
 

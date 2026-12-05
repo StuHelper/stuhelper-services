@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	f "github.com/StuHelper/stuhelper-favorites"
-	"github.com/StuHelper/stuhelper-favorites/httpapi"
-	"github.com/StuHelper/stuhelper-favorites/postgres"
-	"github.com/StuHelper/stuhelper-favorites/sdk"
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/httpapi"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
+	"github.com/StuHelper/stuhelper-services/favorites/sdk"
 )
 
 func TestHTTPContractEncodingInputBoundariesAndSDKCompatibility(t *testing.T) {

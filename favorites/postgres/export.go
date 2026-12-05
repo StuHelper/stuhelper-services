@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	f "github.com/StuHelper/stuhelper-favorites"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 var _ f.ExportReader = (*Repository)(nil)

@@ -1,8 +1,8 @@
 package httpapi
 
 import (
-	m "github.com/StuHelper/stuhelper-moderation"
-	"github.com/StuHelper/stuhelper-moderation/sdk"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 	"net/http"
 	"strings"
 )

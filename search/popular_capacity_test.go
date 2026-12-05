@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	s "github.com/StuHelper/stuhelper-search"
+	s "github.com/StuHelper/stuhelper-services/search"
 )
 
 func TestPopularExhaustedRankingUsesNoSnapshot(t *testing.T) {

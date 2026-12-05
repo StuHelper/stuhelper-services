@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	iq "github.com/StuHelper/stuhelper-information-query"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"time"

@@ -3,9 +3,9 @@ package search_test
 import (
 	"context"
 	"fmt"
-	s "github.com/StuHelper/stuhelper-search"
-	"github.com/StuHelper/stuhelper-search/httpapi"
-	"github.com/StuHelper/stuhelper-search/sdk"
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/httpapi"
+	"github.com/StuHelper/stuhelper-services/search/sdk"
 	"net/http"
 	"net/http/httptest"
 	"sync"

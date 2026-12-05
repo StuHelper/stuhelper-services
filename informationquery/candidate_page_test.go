@@ -1,7 +1,7 @@
 package informationquery_test
 
 import (
-	iq "github.com/StuHelper/stuhelper-information-query"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 	"testing"
 	"time"
 )

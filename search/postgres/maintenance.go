@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"time"
 
-	s "github.com/StuHelper/stuhelper-search"
-	"github.com/StuHelper/stuhelper-search/internal/activityday"
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/internal/activityday"
 )
 
 const (
