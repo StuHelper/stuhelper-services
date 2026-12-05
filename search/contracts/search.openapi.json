@@ -1,0 +1,787 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "StuHelper Search",
+    "version": "0.5.0",
+    "description": "提供按当前权限过滤的全站搜索、热门课程与教师排行及本人投票查询。"
+  },
+  "paths": {
+    "/api/v1/search": {
+      "get": {
+        "operationId": "search",
+        "summary": "按当前权限过滤的全站搜索",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "检索词最多 200 个字符。执行 NFKC 规范化，拆分至多五个词元组合匹配；非空查询按相关性排序。学校代码仅精确匹配或匹配允许的五位后缀，名称与登记别名可匹配数字子串。",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "限定检索的目标类型；省略时检索全部可见类型。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "school",
+                "course",
+                "teacher",
+                "review",
+                "resource"
+              ]
+            }
+          },
+          {
+            "name": "school_id",
+            "in": "query",
+            "required": false,
+            "description": "按所属学校 ID 过滤结果。",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "course_id",
+            "in": "query",
+            "required": false,
+            "description": "按关联的规范课程 ID 过滤评价或学习资料。",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "teacher_id",
+            "in": "query",
+            "required": false,
+            "description": "按关联的任课教师 ID 过滤课程、评价或学习资料。",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "当前账号与本次搜索条件绑定的 next_cursor 游标。首次请求省略。一次翻页链最多检查 10000 条候选。",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "单页最多返回的可见条目数，默认 20，范围 1–100。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "排序模式：relevance 为默认稳定排序，recent 按内容公开时间降序浏览最新内容。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relevance",
+                "recent"
+              ],
+              "default": "relevance"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前请求人可见的搜索结果分页。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数、游标或分页上限不合法（invalid_input）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未携带有效登录身份（unauthenticated）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话身份通过验证，但当前账号禁止访问，例如已完成注销（permission_denied）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求路径不存在（not_found）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed",
+            "headers": {
+              "Allow": {
+                "description": "允许的 HTTP 方法列表（GET）。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "搜索索引正在初始化（index_building），或身份验证、查询所需的依赖暂不可用（unavailable）。",
+            "headers": {
+              "Retry-After": {
+                "description": "建议客户端自动重试前等待的秒数。索引构建中为 10 秒，依赖暂不可用为 5 秒。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "查询或回源复核超时（timeout）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "学校 ID 与代码精确匹配，五位数字可匹配十位代码的后五位。名称、登记别名以及课程的英文名与曾用名支持字面子串匹配。搜索返回当前可见的规范目标。候选耗尽或达到 10000 条检查上限时 next_cursor 为空。",
+        "x-stuhelper-guard-category": "search"
+      }
+    },
+    "/api/v1/search/popular": {
+      "get": {
+        "operationId": "popular",
+        "summary": "配置窗口内活动加权排行，同分按来源和 ID 排序",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "description": "热门榜单目标类型（课程、教师或学习资料）。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "course",
+                "teacher",
+                "resource"
+              ]
+            }
+          },
+          {
+            "name": "school_id",
+            "in": "query",
+            "required": false,
+            "description": "按所属学校 ID 过滤热门课程或教师。",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "上一页响应返回的 next_cursor 续页游标；首次请求省略或传空字符串。",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "单页最多返回的可见条目数，默认 20，范围 1–100。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "配置时间窗口内的热门目标分页及窗口天数。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "榜单类型、游标或分页上限不合法（invalid_input）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未携带有效登录身份（unauthenticated）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话身份通过验证，但当前账号禁止访问，例如已完成注销（permission_denied）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求路径不存在（not_found）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed",
+            "headers": {
+              "Allow": {
+                "description": "允许的 HTTP 方法列表（GET）。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "搜索索引正在初始化（index_building），或身份验证、活动来源暂不可用（unavailable）。",
+            "headers": {
+              "Retry-After": {
+                "description": "建议客户端自动重试前等待的秒数。索引构建中为 10 秒，依赖暂不可用为 5 秒。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "热门汇总或回源复核超时（timeout）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "排名快照已过期，刷新以读取最新热榜（snapshot_expired）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "按后台权重汇总北京时间（Asia/Shanghai）今天及此前 window_days - 1 个日期的活动，包含今天已提交的计数。仅返回达到最低样本量且对当前请求人可见的目标。同次翻页沿用首屏排名和 window_days，每页复核当前权限。终页或新排行无法保存快照时，返回空 next_cursor。有效旧快照仍可续读，过期后返回 410 snapshot_expired。",
+        "x-stuhelper-guard-category": "search"
+      }
+    },
+    "/api/v1/search/my-votes": {
+      "get": {
+        "operationId": "myVotes",
+        "summary": "请求人当前有效投票，通过 reviews 公开接口读取",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "上一页响应返回的 next_cursor 续页游标；首次请求省略或传空字符串。",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "单页最多返回的有效投票条数，默认 20，范围 1–100。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求人当前可见的有效投票分页。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Votes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "游标或分页上限不合法（invalid_input）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未携带有效登录身份（unauthenticated）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话身份通过验证，但当前账号禁止访问，例如已完成注销（permission_denied）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求路径不存在（not_found）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed",
+            "headers": {
+              "Allow": {
+                "description": "允许的 HTTP 方法列表（GET）。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "身份验证或评价来源暂不可用（unavailable）。",
+            "headers": {
+              "Retry-After": {
+                "description": "建议客户端自动重试前等待的秒数。依赖暂不可用时为 5 秒。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "投票查询或权限复核超时（timeout）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "读取请求人在 reviews 中的有效投票并逐条复核当前评价可见性。过滤不可见评价后单页 items 可能少于 limit，仅当 next_cursor 为空字符串时表示分页结束。"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Target": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "跨模块公开目标引用。",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "拥有目标事实的业务模块。",
+            "enum": [
+              "catalog",
+              "reviews",
+              "resources"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "目标在所属模块中的规范公开 ID。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "目标业务对象类型。",
+            "enum": [
+              "school",
+              "course",
+              "teacher",
+              "review",
+              "resource"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "kind"
+        ]
+      },
+      "Item": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "经当前权限复核后的公开搜索或热门结果条目。",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "title": {
+            "type": "string",
+            "description": "目标公开标题或名称。"
+          },
+          "school_id": {
+            "type": "string",
+            "description": "目标所属学校 ID。"
+          },
+          "english_name": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "课程英文名。独立于 aliases；缺失时省略。"
+          },
+          "former_codes": {
+            "type": "array",
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "已确认属于同一课程的曾用课程号，可搜索。"
+          },
+          "former_names": {
+            "type": "array",
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "description": "课程曾用名，可搜索并在详情显示；不包含英文名或曾用课程号。"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "课程当前课程号或学校代码。"
+          },
+          "course_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "评价或学习资料关联的规范课程 ID；无关联时省略。"
+          },
+          "teacher_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "至多 100 个关联任课教师 ID。课程筛选检查全部当前公开任课关系；无关联时省略。"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "内容公开时间（UTC）。"
+          }
+        },
+        "required": [
+          "target",
+          "title",
+          "school_id"
+        ]
+      },
+      "Page": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "本页通过权限复核的可见条目列表；过滤隐藏记录后长度可能小于 limit。",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "下一页游标。为空时本次查询没有可续读的页面。非空时即使 items 为空仍可续读。"
+          },
+          "window_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 366,
+            "description": "热门排行首屏统计的北京时间（Asia/Shanghai）日期数，含今天和此前 N - 1 天，默认 30。仅热门接口返回。"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "description": "搜索或热门排行分页响应。"
+      },
+      "Vote": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "请求人对单条课程评价的当前有效投票。",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "choice": {
+            "type": "string",
+            "description": "投票态度：up 为赞同，down 为反对。",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "评价公开检索标题。"
+          },
+          "course_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "评价所属规范课程 ID。"
+          },
+          "school_id": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "评价所属学校 ID。"
+          }
+        },
+        "required": [
+          "target",
+          "choice"
+        ]
+      },
+      "Votes": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "本页当前可见的有效投票。过滤已撤回或无权限的目标后，条数可能少于 limit。",
+            "items": {
+              "$ref": "#/components/schemas/Vote"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "下一页游标；仅当为空字符串时表示分页结束。"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "description": "我的投票分页响应。"
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid_input",
+              "unauthenticated",
+              "permission_denied",
+              "not_found",
+              "method_not_allowed",
+              "unavailable",
+              "timeout",
+              "cancelled",
+              "index_building",
+              "snapshot_expired"
+            ],
+            "description": "稳定错误码，供客户端区分无有效登录会话、有效会话被拒绝及其他查询失败。"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "description": "稳定错误响应体，供客户端映射多语言文案与无障碍状态提示。"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

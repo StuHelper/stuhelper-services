@@ -1,0 +1,175 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "specversion": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "source": {
+      "enum": [
+        "catalog",
+        "reviews",
+        "resources"
+      ]
+    },
+    "type": {
+      "enum": [
+        "catalog.discovery.v1",
+        "reviews.discovery.v1",
+        "resources.discovery.v1"
+      ]
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "enum": [
+                "catalog",
+                "reviews",
+                "resources"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "kind": {
+              "enum": [
+                "school",
+                "course",
+                "teacher",
+                "review",
+                "resource"
+              ]
+            }
+          },
+          "required": [
+            "source",
+            "id",
+            "kind"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "school_id": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "course_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "teacher_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 100000,
+          "uniqueItems": true
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "学校代码或课程公开课程号。"
+        },
+        "aliases": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "description": "学校、课程或教师的公开检索别名与拼音缩写。"
+        },
+        "english_name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "课程英文名。独立于 aliases；缺失时省略。"
+        },
+        "former_codes": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": "已确认属于同一课程的曾用课程号，可搜索。"
+        },
+        "former_names": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": "课程曾用名，可搜索并在详情显示；不包含英文名或曾用课程号。"
+        }
+      },
+      "if": {
+        "properties": { "target": { "properties": { "kind": { "const": "course" } } } }
+      },
+      "else": {
+        "properties": { "teacher_ids": { "maxItems": 100 } }
+      },
+      "required": [
+        "target",
+        "revision",
+        "title",
+        "school_id",
+        "visible",
+        "at"
+      ]
+    }
+  },
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "subject",
+    "time",
+    "data"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StuHelper discovery projection event"
+}
