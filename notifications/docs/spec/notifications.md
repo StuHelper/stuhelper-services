@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 站内通知
@@ -211,7 +211,7 @@ relay 负责校验 CloudEvents 1.0、JSON 内容类型、获准来源、事件�
 
 宿主在注销最终完成时记录实际完成时间。已完成记录按 UTC 满 12 个自然月后可分批删除，未完成和未到期的标记继续有效。重复确认只能使用相同的注销编号和时间。
 
-`MaintenanceStats` 返回过期条目数量、最早过期条目的创建时间及回执、修订表的估算行数。见 [数据库授权](https://github.com/StuHelper/stuhelper-notifications/blob/develop/README.md#数据库授权)。
+`MaintenanceStats` 返回过期条目数量、最早过期条目的创建时间及回执、修订表的估算行数。见 [数据库授权](https://github.com/StuHelper/stuhelper-services/blob/develop/notifications/README.md#数据库授权)。
 
 空的旧单收件人 inbox 可以原位升级。含历史记录时迁移会拒绝并保留数据，需依据来源事件重建收件人集合与规范化摘要后再升级。
 
@@ -258,4 +258,4 @@ Catalog 在审批通过或拒绝时持久化结果事件。站内通知仅发送
 | NT-13 | 配置变更实时用于聚合和留存。校验权限、并发修订、幂等重试和分页审计 |
 | PC-07 | 账号注销清理个人通知与偏好，阻止迟到及并发投递。已完成满 12 个月的标记按批清理 |
 
-实际测试函数在 [module.yaml](https://github.com/StuHelper/stuhelper-notifications/blob/develop/module.yaml) 的 `scenario_tests` 登记。生产与独立 CI 情况见 [实施与验证](https://github.com/StuHelper/stuhelper-notifications/blob/develop/README.md#实施与验证)。
+实际测试函数在 [module.yaml](https://github.com/StuHelper/stuhelper-services/blob/develop/notifications/module.yaml) 的 `scenario_tests` 登记。生产与独立 CI 情况见 [实施与验证](https://github.com/StuHelper/stuhelper-services/blob/develop/notifications/README.md#实施与验证)。

@@ -1,7 +1,7 @@
 ---
 type: development
 status: InReview
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # 信息查询装配与实施状态
@@ -157,7 +157,7 @@ Backend 已按启用的模块注入业务域，catalog 适配器限本人在指�
 
 ### 源码与持续集成
 
-[module.yaml](https://github.com/StuHelper/stuhelper-information-query/blob/develop/module.yaml) 的 `scenario_tests` 登记 IQ-01 至 IQ-12，覆盖线索解析、候选隔离、范围权限、敏感字段、审计提交、机器人渠道、组合分页、保留清理和批量预览。检查脚本验证登记所指的文件和测试函数存在。
+[module.yaml](https://github.com/StuHelper/stuhelper-services/blob/develop/informationquery/module.yaml) 的 `scenario_tests` 登记 IQ-01 至 IQ-12，覆盖线索解析、候选隔离、范围权限、敏感字段、审计提交、机器人渠道、组合分页、保留清理和批量预览。检查脚本验证登记所指的文件和测试函数存在。
 
 develop 源码 `6cbd87f` 已通过隔离 PostgreSQL 的 Information query checks，覆盖生成一致性、文档、架构边界、race 测试、迁移、运行与维护身份隔离及构建。见 [CI 运行](https://github.com/StuHelper/stuhelper-information-query/actions/runs/44355069955)。
 
