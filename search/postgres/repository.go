@@ -635,13 +635,13 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 			WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema'
 			  AND (
 				has_schema_privilege(current_user, oid, 'CREATE')
-				OR (nspname NOT IN ('search', 'public') AND has_schema_privilege(current_user, oid, 'USAGE'))
+				OR (nspname NOT IN ('moderation', 'notifications', 'favorites', 'information_query', 'search', 'public') AND has_schema_privilege(current_user, oid, 'USAGE'))
 			  )
 		)
 		OR EXISTS (
 			SELECT 1 FROM pg_class c
 			JOIN pg_namespace n ON n.oid = c.relnamespace
-			WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname NOT IN ('search', 'information_schema')
+			WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname NOT IN ('moderation', 'notifications', 'favorites', 'information_query', 'search', 'information_schema')
 			  AND (
 				(c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
 				OR (c.relkind = 'S' AND has_sequence_privilege(current_user, c.oid, 'USAGE,SELECT,UPDATE'))

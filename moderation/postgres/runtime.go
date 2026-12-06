@@ -16,7 +16,7 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
  OR has_table_privilege(current_user,'moderation.audit','UPDATE')
  OR has_table_privilege(current_user,'moderation.audit','DELETE')
  OR has_table_privilege(current_user,'moderation.audit','TRUNCATE')
- OR EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('moderation','public','information_schema') AND nspname NOT LIKE 'pg_%' AND has_schema_privilege(current_user,oid,'USAGE'))
+ OR EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('moderation','notifications','favorites','information_query','search','public','information_schema') AND nspname NOT LIKE 'pg_%' AND has_schema_privilege(current_user,oid,'USAGE'))
  FROM pg_roles WHERE rolname=current_user`).Scan(&unsafe)
 	if err != nil || unsafe {
 		return moderation.ErrUnavailable
