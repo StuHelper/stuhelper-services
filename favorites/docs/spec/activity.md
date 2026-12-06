@@ -1,14 +1,14 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-06
 ---
 
 # 热门活动来源
 
 ## 协议与数据归属
 
-活动采用 search 的 discovery-activity Schema，版本 2.0.0。来源提交和 SHA-256 由 [来源记录](https://github.com/StuHelper/stuhelper-favorites/blob/develop/contracts/discovery-activity.source.json) 固定。测试核对摘要，并按 Schema 验证 Outbox 事件及指标归属。
+活动采用 search 的 discovery-activity Schema，版本 2.0.0。来源提交和 SHA-256 由 [来源记录](https://github.com/StuHelper/stuhelper-services/blob/develop/favorites/contracts/discovery-activity.source.json) 固定。测试核对摘要，并按 Schema 验证 Outbox 事件及指标归属。
 
 事件类型为 `discovery.activity.v2`，`source` 为 `favorites`，`target.source` 为 `catalog`，唯一指标是 `favorites`。活动 ID 由种类、base64url 编码的规范目标 ID 和 北京时间日期组成，与 `subject` 相同，总长最多 512 字符。目标 ID 最多 200 个码点，拒绝控制字符。
 

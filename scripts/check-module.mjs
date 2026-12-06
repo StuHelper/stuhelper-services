@@ -22,10 +22,20 @@ const sqlPatterns = {
 
 function checkSQLBoundary(directory, id) {
   const sqlPattern = sqlPatterns[id] ?? sqlPatterns.shared;
+  const modulePath = 'github.com/StuHelper/stuhelper-services';
+  const ownPrefix = `${modulePath}/${directory}`;
   const files = fs.readdirSync(path.join(root, directory), { recursive: true });
   for (const file of files) {
-    if (!file.endsWith('.go') || file.endsWith('_test.go') || /^(?:postgres|node_modules|\.tools|bin)\//.test(file)) continue;
+    if (!file.endsWith('.go') || file.endsWith('_test.go') || /^(?:node_modules|\.tools|bin)\//.test(file)) continue;
     const source = fs.readFileSync(path.join(root, directory, file), 'utf8');
+    for (const [, imported] of source.matchAll(/"(github\.com\/StuHelper\/stuhelper-[^"\s]+)"/g)) {
+      const allowed = imported === 'github.com/StuHelper/stuhelper-platform'
+        || imported.startsWith('github.com/StuHelper/stuhelper-platform/')
+        || imported === ownPrefix
+        || imported.startsWith(`${ownPrefix}/`);
+      assert(allowed, `Cross-module implementation import (${id}): ${directory}/${file} -> ${imported}`);
+    }
+    if (file.startsWith('postgres/')) continue;
     assert(!sqlPattern.test(source), `SQL outside repository: ${directory}/${file}`);
     if (id === 'search') {
       const code = source
