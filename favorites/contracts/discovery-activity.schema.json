@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/StuHelper/stuhelper-search/contracts/discovery-activity.schema.json",
+  "$id": "https://github.com/StuHelper/stuhelper-services/search/contracts/discovery-activity.schema.json",
   "title": "Discovery activity event",
   "x-schema-version": "2.0.0",
   "oneOf": [

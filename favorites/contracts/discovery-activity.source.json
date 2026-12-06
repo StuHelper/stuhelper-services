@@ -1,7 +1,7 @@
 {
   "provider": "search",
   "version": "2.0.0",
-  "source_commit": "1dfd48bd9f9ab46fea760143bbdd7b3ca51117fb",
+  "source_commit": "6d01feaa3e377685deecad17d522ba029980c1a5",
   "path": "contracts/discovery-activity.schema.json",
-  "sha256": "b536d1161b4dbf53db99c3da9760dbe294be6e705f4e8f75541df02c6f318bb7"
+  "sha256": "6aad9d98484b0d8eefeaaa437b962f6655f96c2cfe74f5f497bee7206e93d70c"
 }
