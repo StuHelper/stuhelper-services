@@ -1,21 +1,18 @@
----
-type: guide
-status: Accepted
-updated: 2026-12-05
----
+# 工程约定
 
-# StuHelper Services 工程约定
+更新日期：2026-12-09。
 
-遵循 [StuHelper 工作区工程约定](https://github.com/StuHelper/stuhelper/blob/develop/AGENTS.md)。五个服务各自维护 `module.yaml`、`contracts/`、`sdk/` 和 `postgres/`。服务通过公开接口与事件协作。数据库操作放在所属服务的 `postgres/`，按服务的授权规则使用运行、维护和迁移身份。
+遵循 [StuHelper 根仓工程约定](https://github.com/StuHelper/stuhelper/blob/develop/AGENTS.md)。本仓库合并维护审核（`moderation`）、通知（`notifications`）、收藏（`favorites`）、信息查询（`informationquery`）与搜索发现（`search`）五个公开业务服务；各服务独占各自的 PostgreSQL 18 schema，共用本仓数据库运行账号与连接池（审计和清理使用独立维护账号）。
 
-审核服务管理审核和反馈，按当前操作和学校范围授权。反馈收件箱使用全站权限。内容的正文及可见状态经所属模块公开接口读取和修改。
+## 职责与技术约束
 
-通知服务管理站内通知、互动偏好和消费回执。目标模块按收件人的当前权限解析可见性。通知标题参数遵循 [标题目录规则](notifications/docs/spec/notifications.md)。
+- 每个子服务各自维护 `module.yaml`、`contracts/`、`httpapi/`、子域 Service 与 `postgres/`，统一使用 `pgx/v5` + `sqlc` 与标准迁移工具，服务之间只通过公开接口与公共 Outbox 事件通信。
+- **审核与反馈**：按学校范围实时校验权限，反馈收件箱使用全站权限；内容可见状态通过所属模块的公开接口更新。
+- **通知与收藏**：目标内容是否可读由来源模块按收件人当前权限实时判断；通知标题参数遵循 [标题目录规则](notifications/docs/spec/notifications.md)；收藏数量上限与频控纳入后台配置中心。
+- **信息查询**：按 [装配文档](informationquery/docs/development/integration.md) 校验查询范围并自动记录审计，支持直接输入 QQ 号、学号或手机号检索用户，不附加额外的必填查询理由。
+- **搜索发现**：读投影与 inbox 在同一事务写入并按 event ID 去重；榜单缓存时长、热度权重和分页上限纳入后台配置中心；读接口在实时鉴权后返回 `private, no-cache` 与强 `ETag`。
+- 修改接口时先改对应子服务的 OpenAPI 文件，在仓库根目录执行 `make generate` 并同步更新 `@stuhelper/sdk`。
 
-收藏服务管理收藏回执、收藏夹和活动计数。新增收藏和刷新标题通过目标所属模块的公开接口验证准入和状态。
+## 本地验证
 
-信息查询按 [装配文档](informationquery/docs/development/integration.md) 处理查询范围、候选和审计。各业务域通过公开接口读取，接收解析后的完整平台账号键。原始线索、材料及完整身份字段仅在授权请求中处理。
-
-搜索服务管理搜索投影、活动日快照、消费回执、排行快照和索引状态，按来源公开端口读取权限和修订。投影与 inbox 在同一事务写入，按来源、类型和事件 ID 去重。
-
-修改 HTTP 接口时先维护各服务的 OpenAPI，再从仓库根目录运行 `make generate`。在对应的 `module.yaml` 的 `scenario_tests` 登记实际测试函数。使用合成或脱敏测试数据，从根目录运行 `bash scripts/check-with-postgres.sh` 核验权限、并发、迁移和契约。Go 命令统一使用 `GOWORK=off`。
+- 正式检查设置 `GOWORK=off`；使用脱敏或合成数据在仓库根目录运行 `bash scripts/check-with-postgres.sh` 验证并发、迁移、权限与契约，并在各子服务 `module.yaml` 的 `scenario_tests` 登记真实测试函数名。
