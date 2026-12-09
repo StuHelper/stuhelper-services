@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/StuHelper/stuhelper-platform/transport"
 	f "github.com/StuHelper/stuhelper-services/favorites"
 	"io"
 	"mime"
@@ -56,6 +59,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")
 	ctx := r.Context()
 	var out any
+	conditional := false
 	if r.Method == http.MethodGet && len(parts) == 1 {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
@@ -83,6 +87,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				failure(w, f.ErrInput)
 				return
 			}
+			conditional = true
 			out, e = h.Service.ListFolders(ctx, owner, q.Get("after"), limit)
 		case "items":
 			if !singleQuery(q, "after", "limit", "kind", "folder_id", "q", "sort") {
@@ -98,6 +103,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				failure(w, f.ErrInput)
 				return
 			}
+			conditional = true
 			out, e = h.Service.List(ctx, owner, f.Filter{TargetIDs: targets, After: q.Get("after"), Limit: limit, FolderID: q.Get("folder_id"), Kind: q.Get("kind"), Query: q.Get("q"), Sort: q.Get("sort")})
 		case "export":
 			if !singleQuery(q, "folder_id", "kind", "after", "limit") {
@@ -196,6 +202,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if e != nil {
 		failure(w, e)
+		return
+	}
+	if conditional {
+		encoded, err := json.Marshal(out)
+		if err != nil {
+			failure(w, f.ErrUnavailable)
+			return
+		}
+		sum := sha256.Sum256(encoded)
+		transport.RespondConditionalJSON(w, r, transport.ConditionalOptions{
+			ScopeVary:    r.URL.Path + "\x00" + owner + "\x00" + r.URL.RawQuery,
+			ETagRevision: hex.EncodeToString(sum[:]),
+			ComputeBody:  func() (any, error) { return json.RawMessage(encoded), nil },
+		})
 		return
 	}
 	w.WriteHeader(http.StatusOK)

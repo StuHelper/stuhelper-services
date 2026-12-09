@@ -93,7 +93,7 @@ func TestGranularReplyAndLikePreferences(t *testing.T) {
 		t.Fatalf("like should be delivered: %+v", res)
 	}
 
-	prefsResp, err := client.GetPreferencesWithResponse(ctx)
+	prefsResp, err := client.GetPreferencesWithResponse(ctx, nil)
 	if err != nil || prefsResp == nil || prefsResp.StatusCode() != http.StatusOK || prefsResp.JSON200 == nil ||
 		prefsResp.JSON200.ReplyEnabled || !prefsResp.JSON200.LikeEnabled || strings.Contains(string(prefsResp.Body), "interaction_enabled") {
 		t.Fatalf("unexpected current preferences: response=%+v err=%v", prefsResp, err)

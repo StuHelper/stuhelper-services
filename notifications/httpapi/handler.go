@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/StuHelper/stuhelper-platform/transport"
 	n "github.com/StuHelper/stuhelper-services/notifications"
 	"io"
 	"net/http"
@@ -42,11 +45,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	readID, isSingleRead := singleSegmentReadID(path)
 
 	var out any
+	conditional := false
 	switch {
 	case path == "/admin/settings" && (r.Method == http.MethodGet || r.Method == http.MethodPut):
 		out, e = h.settings(w, r, owner)
 
 	case r.Method == http.MethodGet && path == "":
+		conditional = true
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
 			failure(w, n.ErrInput)
@@ -107,12 +112,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failure(w, n.ErrInput)
 			return
 		}
+		conditional = true
 		out, e = h.Service.UnreadSummary(ctx, owner)
 	case r.Method == http.MethodGet && path == "/preferences":
 		if !emptyQuery(r.URL.RawQuery) {
 			failure(w, n.ErrInput)
 			return
 		}
+		conditional = true
 		out, e = h.Service.Preferences(ctx, owner)
 	case r.Method == http.MethodPut && path == "/preferences":
 		if !emptyQuery(r.URL.RawQuery) {
@@ -179,6 +186,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if e != nil {
 		failure(w, e)
+		return
+	}
+	if conditional {
+		encoded, err := json.Marshal(out)
+		if err != nil {
+			failure(w, n.ErrUnavailable)
+			return
+		}
+		sum := sha256.Sum256(encoded)
+		transport.RespondConditionalJSON(w, r, transport.ConditionalOptions{
+			ScopeVary:    r.URL.Path + "\x00" + owner + "\x00" + r.URL.RawQuery,
+			ETagRevision: hex.EncodeToString(sum[:]),
+			ComputeBody:  func() (any, error) { return json.RawMessage(encoded), nil },
+		})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -32,6 +32,15 @@
               "maximum": 100,
               "default": 30
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "Strong ETag from a previous response for conditional 304 revalidation after live authorization.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -41,6 +50,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Folders"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified after live authentication and authorization.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -498,6 +552,15 @@
                 "maxLength": 200
               }
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "Strong ETag from a previous response for conditional 304 revalidation after live authorization.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -507,6 +570,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Items"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified after live authentication and authorization.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1979,6 +2087,7 @@
           "items"
         ]
       }
-    }
+    },
+    "headers": {}
   }
 }

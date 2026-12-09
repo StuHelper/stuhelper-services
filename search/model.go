@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/policy"
 )
 
 var (
@@ -158,6 +160,7 @@ type Config struct {
 	ResolveMinimumHeatSamples func(context.Context) (int, error)
 	CursorKey                 []byte
 	Now                       func() time.Time
+	Policies                  *policy.Store
 	Observer                  Observer
 }
 

@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/StuHelper/stuhelper-platform/transport"
 	s "github.com/StuHelper/stuhelper-services/search"
 	"net/http"
 	neturl "net/url"
@@ -73,8 +76,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var out any
+	conditional := false
 	switch r.URL.Path {
 	case "/api/v1/search":
+		conditional = true
 		out, e = h.Service.SearchWithParams(r.Context(), user, s.SearchParams{
 			Sort:      q.Get("sort"),
 			Query:     q.Get("q"),
@@ -86,6 +91,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Limit:     limit,
 		})
 	case "/api/v1/search/popular":
+		conditional = true
 		out, e = h.Service.PopularWithParams(r.Context(), user, s.PopularParams{
 			Kind:     q.Get("kind"),
 			SchoolID: q.Get("school_id"),
@@ -97,6 +103,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if e != nil {
 		fail(w, r, e)
+		return
+	}
+	if conditional {
+		encoded, err := json.Marshal(out)
+		if err != nil {
+			fail(w, r, s.ErrUnavailable)
+			return
+		}
+		sum := sha256.Sum256(encoded)
+		transport.RespondConditionalJSON(w, r, transport.ConditionalOptions{
+			ScopeVary:    r.URL.Path + "\x00" + user + "\x00" + r.URL.RawQuery,
+			ETagRevision: hex.EncodeToString(sum[:]),
+			ComputeBody:  func() (any, error) { return json.RawMessage(encoded), nil },
+		})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(out)

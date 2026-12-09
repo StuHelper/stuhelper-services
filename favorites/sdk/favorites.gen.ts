@@ -348,7 +348,10 @@ export interface operations {
                 after?: string;
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -357,11 +360,30 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Folders"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Invalid input */
             400: {
@@ -675,7 +697,10 @@ export interface operations {
                 /** @description 逗号分隔的规范目标 ID，必须同时提供 kind。最多 100 项，每项为 1 至 200 个 Unicode 码点且无首尾空白。空项和重复参数返回 400。重复 ID 按一个目标查询。结果仅含本人收藏，与其他筛选取交集，沿用 limit 与 after 分页。 */
                 target_ids?: string[];
             };
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -684,11 +709,30 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Items"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Invalid input */
             400: {

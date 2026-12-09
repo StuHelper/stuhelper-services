@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,9 +15,11 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/StuHelper/stuhelper-platform/cache"
 	"github.com/StuHelper/stuhelper-services/search/internal/activityday"
 )
 
@@ -25,11 +28,14 @@ type cursorKeyProvider interface {
 }
 
 type Service struct {
-	repo        Repository
-	sources     Sources
-	config      Config
-	fallbackKey []byte
-	windowDays  int
+	repo            Repository
+	sources         Sources
+	config          Config
+	fallbackKey     []byte
+	windowDays      int
+	popularCacheMu  sync.Mutex
+	popularCacheTTL time.Duration
+	popularCache    *cache.ReadThroughCache[popularCacheKey, []Target]
 }
 
 func New(repo Repository, sources Sources, c Config) (*Service, error) {
@@ -217,6 +223,9 @@ func (s *Service) Consume(ctx context.Context, e Event) error {
 	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
 	defer cancel()
 	err = s.repo.Apply(ctx, e, hex.EncodeToString(h[:]))
+	if err == nil {
+		s.invalidatePopularCache()
+	}
 	s.observe("consume", e.Source, errorCode(err, "storage_unavailable"), start, 1, 0)
 	return err
 }
@@ -309,6 +318,9 @@ func (s *Service) Rebuild(ctx context.Context) error {
 	} else {
 		err = s.repo.Rebuild(ctx, loader)
 	}
+	if err == nil {
+		s.invalidatePopularCache()
+	}
 	s.observe("rebuild", activeSource, errorCode(err, errCode), start, scanned, 0)
 	return err
 }
@@ -338,12 +350,11 @@ func (s *Service) sealCursor(ctx context.Context, scope, user, plain string) (st
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", ErrUnavailable
-	}
+	mac := hmac.New(sha256.New, rawKey)
+	_, _ = mac.Write([]byte("search-cursor-nonce\x00" + scope + "\x00" + user + "\x00" + plain))
+	nonce := mac.Sum(nil)[:gcm.NonceSize()]
 	aad := []byte(scope + "\x00" + user)
-	sealed := gcm.Seal(nonce, nonce, []byte(plain), aad)
+	sealed := gcm.Seal(append([]byte(nil), nonce...), nonce, []byte(plain), aad)
 	return base64.RawURLEncoding.EncodeToString(sealed), nil
 }
 
