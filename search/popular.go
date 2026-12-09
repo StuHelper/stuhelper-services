@@ -267,7 +267,7 @@ func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularP
 		policy, err = s.currentRankingPolicy(ctx)
 		if err == nil {
 			out.WindowDays = policy.WindowDays
-			targets, err = s.rankedTargets(ctx, user, p.Kind, s.config.Now(), policy)
+			targets, err = s.cachedRankedTargets(ctx, user, p.Kind, s.config.Now(), policy)
 		}
 	} else {
 		var position string

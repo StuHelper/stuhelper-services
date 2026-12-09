@@ -928,7 +928,10 @@ export interface operations {
                 /** @description 仅返回未到保留期限的未读通知（read_at 为 null）。 */
                 unread_only?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -937,11 +940,30 @@ export interface operations {
             /** @description 成功 */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 无效参数 */
             400: {
@@ -993,7 +1015,10 @@ export interface operations {
     getUnreadCount: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1002,11 +1027,30 @@ export interface operations {
             /** @description 成功 */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Unread"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 无效参数 */
             400: {
@@ -1262,7 +1306,10 @@ export interface operations {
     getPreferences: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1271,11 +1318,30 @@ export interface operations {
             /** @description 成功 */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Preferences"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 无效参数 */
             400: {

@@ -24,6 +24,51 @@
                   "$ref": "#/components/schemas/Page"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified after live authentication and authorization.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "400": {
@@ -130,6 +175,15 @@
               "default": false
             },
             "description": "仅返回未到保留期限的未读通知（read_at 为 null）。"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "Strong ETag from a previous response for conditional 304 revalidation after live authorization.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -145,6 +199,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified after live authentication and authorization.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -199,7 +298,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "Strong ETag from a previous response for conditional 304 revalidation after live authorization.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/notifications/{id}/read": {
@@ -466,6 +576,51 @@
                   "$ref": "#/components/schemas/Preferences"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified after live authentication and authorization.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Private conditional revalidation directive.",
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-cache"
+                }
+              },
+              "ETag": {
+                "description": "Strong validator bound to response content and principal scope.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "Request headers that influence representation or authorization scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "400": {
@@ -518,7 +673,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "Strong ETag from a previous response for conditional 304 revalidation after live authorization.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       },
       "put": {
         "operationId": "setPreferences",
@@ -3733,7 +3899,8 @@
         "scheme": "bearer",
         "description": "Bearer 令牌认证；浏览器端亦可由宿主通过会话 Cookie 认证并执行 CSRF 防护。"
       }
-    }
+    },
+    "headers": {}
   },
   "x-title-catalog": {
     "notifications.interaction.reply": {

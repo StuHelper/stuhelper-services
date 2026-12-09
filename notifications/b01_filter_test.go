@@ -80,7 +80,7 @@ func TestBoxTypeUnreadFilteringSummaryAndScopedMarkAllRead(t *testing.T) {
 	}
 
 	// Unread endpoint through generated SDK.
-	unreadResp, err := client.GetUnreadCountWithResponse(ctx)
+	unreadResp, err := client.GetUnreadCountWithResponse(ctx, nil)
 	if err != nil || unreadResp.StatusCode() != 200 || unreadResp.JSON200 == nil {
 		t.Fatal(err, unreadResp.StatusCode())
 	}

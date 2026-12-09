@@ -176,7 +176,10 @@ export interface operations {
                 /** @description 排序模式：relevance 为默认稳定排序，recent 按内容公开时间降序浏览最新内容。 */
                 sort?: "relevance" | "recent";
             };
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -185,11 +188,30 @@ export interface operations {
             /** @description 当前请求人可见的搜索结果分页。 */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 请求参数、游标或分页上限不合法（invalid_input）。 */
             400: {
@@ -281,7 +303,10 @@ export interface operations {
                 /** @description 单页最多返回的可见条目数，默认 20，范围 1–100。 */
                 limit?: number;
             };
-            header?: never;
+            header?: {
+                /** @description Strong ETag from a previous response for conditional 304 revalidation after live authorization. */
+                "If-None-Match"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -290,11 +315,30 @@ export interface operations {
             /** @description 配置时间窗口内的热门目标分页及窗口天数。 */
             200: {
                 headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Page"];
                 };
+            };
+            /** @description Not Modified after live authentication and authorization. */
+            304: {
+                headers: {
+                    /** @description Private conditional revalidation directive. */
+                    "Cache-Control"?: string;
+                    /** @description Strong validator bound to response content and principal scope. */
+                    ETag?: string;
+                    /** @description Request headers that influence representation or authorization scope. */
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 榜单类型、游标或分页上限不合法（invalid_input）。 */
             400: {

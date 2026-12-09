@@ -110,6 +110,9 @@ func (s *Service) ConsumeActivity(ctx context.Context, e ActivityEvent) error {
 	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
 	defer cancel()
 	err = s.repo.ApplyActivity(ctx, e, hex.EncodeToString(h[:]))
+	if err == nil {
+		s.invalidatePopularCache()
+	}
 	s.observe("consume_activity", e.Source, errorCode(err, "storage_unavailable"), start, 1, 0)
 	return err
 }
