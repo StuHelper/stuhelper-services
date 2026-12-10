@@ -190,14 +190,9 @@ func TestGeneratedSDKRoutesCourseReferencesTimeoutAndOutboxLag(t *testing.T) {
 	if err != nil || lag.PendingCount != 4 || lag.OldestAge < 25*time.Hour {
 		t.Fatal("unexpected outbox lag before confirmation", lag, err)
 	}
-	pending, err := x.repo.PendingOutbox(ctx, 100, nil)
-	if err != nil || len(pending) != 4 {
-		t.Fatal(pending, err)
-	}
-	for _, ev := range pending {
-		if err := x.repo.ConfirmOutbox(ctx, ev.ID); err != nil {
-			t.Fatal(err)
-		}
+	relayed := relayFavoritesOutbox(t, x.repo, 100)
+	if len(relayed) != 4 {
+		t.Fatal(relayed)
 	}
 	lagAfter, err := x.s.OutboxLag(ctx)
 	if err != nil || lagAfter.PendingCount != 0 || lagAfter.OldestAge != 0 || !lagAfter.OldestPendingAt.IsZero() {

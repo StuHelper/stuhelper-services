@@ -128,7 +128,6 @@ func TestWorkNormalizesWrappedAndMultilineErrorsWithoutPoisonLoop(t *testing.T) 
 func TestDismissEmitsStrictlyIncreasingRevisionsInOrder(t *testing.T) {
 	s, _, _ := fixture(t)
 	ctx := context.Background()
-	relay := s.Repo.(m.OutboxReader)
 	reporter := m.Principal{Subject: "reporter"}
 	admin := m.Principal{Subject: "admin"}
 
@@ -143,10 +142,7 @@ func TestDismissEmitsStrictlyIncreasingRevisionsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := relay.PendingOutbox(ctx, 100, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	events := listPendingModerationOutbox(t, s.Repo)
 	var subjectEvents []m.Envelope
 	for _, ev := range events {
 		if ev.Subject == "task/"+task.ID {

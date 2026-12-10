@@ -68,11 +68,7 @@ func TestResourceReviewWaitsForPublicationAndRetriesTheSameDecision(t *testing.T
 	}
 	readResults := func() []m.ResultData {
 		t.Helper()
-		reader := s.Repo.(m.OutboxReader)
-		events, err := reader.PendingOutbox(ctx, 20, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		events := listPendingModerationOutbox(t, s.Repo)
 		results := []m.ResultData{}
 		for _, event := range events {
 			if event.Type == "moderation.result.v1" {
@@ -243,11 +239,7 @@ func TestResourceReviewRejectsProposalAndAppealUsesOriginalDecision(t *testing.T
 	if applied, err := s.Work(ctx, 10); err != nil || applied != 1 || len(content.applied) != 2 || content.applied[1].PreviousDecisionID != review.Decision.ID {
 		t.Fatalf("restore delivery = %d (%v), %+v", applied, err, content.applied)
 	}
-	reader := s.Repo.(m.OutboxReader)
-	events, err := reader.PendingOutbox(ctx, 20, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	events := listPendingModerationOutbox(t, s.Repo)
 	for _, event := range events {
 		if event.Type != "moderation.result.v1" || event.Data.TaskID != appeal.ID {
 			continue

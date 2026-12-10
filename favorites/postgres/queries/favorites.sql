@@ -300,34 +300,8 @@ INSERT INTO favorites.activity_history(id, revision, day, data)
 SELECT data->>'id', (data->>'revision')::bigint, (data->>'day')::date, data
 FROM snapshots;
 
--- name: EnqueueActivityOutboxBatch :exec
-WITH locks AS (
-    SELECT pg_advisory_xact_lock(h)
-    FROM (
-        SELECT DISTINCT hashtextextended(k, 612091) AS h
-        FROM unnest($2::text[]) AS k
-        ORDER BY h
-    ) ordered
-), inserted AS (
-    INSERT INTO favorites.outbox_events(topic, aggregate_id, revision, payload)
-    SELECT
-        v->>'type',
-        v->>'subject',
-        (v->'data'->>'revision')::bigint,
-        v
-    FROM jsonb_array_elements($1::jsonb) AS v
-    CROSS JOIN (SELECT count(*) FROM locks) _
-    ORDER BY (v->>'subject') COLLATE "C"
-    RETURNING 1
-)
-SELECT pg_notify('stuhelper_outbox', 'favorites')
-WHERE EXISTS (SELECT 1 FROM inserted);
-
 -- name: SetSkipActivityCalendarTrack :exec
 SELECT set_config('favorites.skip_activity_calendar_track', $1::text, true);
-
--- name: NotifyOutbox :exec
-SELECT pg_notify($1::text, '');
 
 -- name: OutboxLag :one
 SELECT
@@ -336,33 +310,19 @@ SELECT
 FROM favorites.outbox_events
 WHERE status IN ('pending', 'delivering', 'dead_letter');
 
--- name: ListPendingOutbox :many
-SELECT o.payload
-FROM favorites.outbox_events o
-WHERE o.status = 'pending'
-  AND o.next_attempt_at <= clock_timestamp()
-  AND NOT (o.aggregate_id = ANY(COALESCE($2::text[], ARRAY[]::text[])))
-  AND NOT EXISTS (
-      SELECT 1
-      FROM favorites.outbox_events earlier
-      WHERE earlier.aggregate_id = o.aggregate_id
-        AND earlier.seq < o.seq
-        AND (
-            earlier.status IN ('delivering', 'dead_letter')
-            OR (earlier.status = 'pending' AND earlier.next_attempt_at > clock_timestamp())
-        )
-  )
-ORDER BY o.seq
-LIMIT $1;
+-- name: GetOwnerRevision :one
+SELECT
+    (SELECT count(*) FROM favorites.folders AS f WHERE f.owner_key = $1::text)::bigint AS folder_count,
+    COALESCE((SELECT sum(f.revision) FROM favorites.folders AS f WHERE f.owner_key = $1::text), 0)::bigint AS folder_rev,
+    (SELECT count(*) FROM favorites.items AS i WHERE i.owner_key = $1::text)::bigint AS item_count,
+    COALESCE((SELECT sum(i.revision) FROM favorites.items AS i WHERE i.owner_key = $1::text), 0)::bigint AS item_rev,
+    (SELECT count(*) FROM favorites.owners AS o WHERE o.owner_key = $1::text AND o.closure_id IS NOT NULL)::bigint AS closed_count;
 
--- name: ConfirmOutbox :execrows
-UPDATE favorites.outbox_events
-SET status = 'delivered',
-    sent_at = COALESCE(sent_at, clock_timestamp()),
-    lease_owner = NULL,
-    lease_until = NULL
-WHERE (payload->>'id' = $1::text OR id::text = $1::text)
-  AND (status IN ('pending', 'delivered') OR (status = 'delivering' AND (lease_until IS NULL OR lease_until <= clock_timestamp())));
+-- name: EnqueueActivityOutboxBatch :exec
+INSERT INTO favorites.outbox_events(topic, aggregate_id, revision, payload)
+SELECT elem->>'type', elem->>'subject', (elem->'data'->>'revision')::bigint, elem
+FROM jsonb_array_elements($1::jsonb) AS elem
+ORDER BY elem->>'subject' COLLATE "C";
 
 -- name: GetActivityBucketData :one
 SELECT data FROM favorites.activity_buckets WHERE id = $1;

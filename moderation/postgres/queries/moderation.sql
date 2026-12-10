@@ -62,37 +62,6 @@ INSERT INTO moderation.replays(key, until, data)
 VALUES ($1, $2, $3)
 ON CONFLICT (key) DO UPDATE SET until = EXCLUDED.until, data = EXCLUDED.data;
 
--- name: NotifyOutbox :exec
-SELECT pg_notify('moderation_outbox', '');
-
--- name: ListPendingOutbox :many
-SELECT o.payload
-FROM moderation.outbox_events o
-WHERE o.status = 'pending'
-  AND o.next_attempt_at <= clock_timestamp()
-  AND NOT (o.aggregate_id = ANY($2::text[]))
-  AND NOT EXISTS (
-      SELECT 1
-      FROM moderation.outbox_events earlier
-      WHERE earlier.aggregate_id = o.aggregate_id
-        AND earlier.seq < o.seq
-        AND (
-            earlier.status IN ('delivering', 'dead_letter')
-            OR (earlier.status = 'pending' AND earlier.next_attempt_at > clock_timestamp())
-        )
-  )
-ORDER BY o.aggregate_id, o.revision, (o.payload->>'id')
-LIMIT $1;
-
--- name: ConfirmOutbox :execrows
-UPDATE moderation.outbox_events
-SET status = 'delivered',
-    sent_at = COALESCE(sent_at, clock_timestamp()),
-    lease_owner = NULL,
-    lease_until = NULL
-WHERE (payload->>'id' = $1::text OR id::text = $1::text)
-  AND (status IN ('pending', 'delivered') OR (status = 'delivering' AND (lease_until IS NULL OR lease_until <= clock_timestamp())));
-
 -- name: CheckRuntimeUnsafe :one
 SELECT (
     rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls

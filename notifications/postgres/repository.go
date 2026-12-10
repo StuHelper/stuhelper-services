@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -41,6 +42,21 @@ func (r *Repository) Migrate(ctx context.Context) error {
 		return n.UnavailableError{Reason: n.ReasonDatabaseNil}
 	}
 	return Migrate(ctx, r.Pool)
+}
+
+// OwnerRevision returns a lightweight per-owner revision token for conditional HTTP 304 checks.
+func (r *Repository) OwnerRevision(ctx context.Context, owner string) (string, error) {
+	if r == nil || r.Pool == nil {
+		return "", n.UnavailableError{Reason: n.ReasonDatabaseNil}
+	}
+	row, err := db.New(r.Pool).GetOwnerRevision(ctx, owner)
+	if err != nil {
+		return "", safe(err)
+	}
+	if row.ClosedCount > 0 {
+		return "", n.ErrForbidden
+	}
+	return fmt.Sprintf("ntf:%d:%d:%d:%d:%d:%d", row.ItemCount, row.UnreadCount, row.AggSum, row.LatestUpdatedAt.Time.UTC().UnixNano(), row.PrefBits, row.ClosedCount), nil
 }
 
 func (r *Repository) pool() (*pgxpool.Pool, error) {

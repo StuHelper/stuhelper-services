@@ -397,6 +397,36 @@ func (q *Queries) GetInboxReceipt(ctx context.Context, arg GetInboxReceiptParams
 	return i, err
 }
 
+const getIndexRevision = `-- name: GetIndexRevision :one
+SELECT
+  COALESCE((SELECT ready FROM search.state WHERE id = true), false)::boolean AS ready,
+  (SELECT count(*) FROM search.documents)::bigint AS doc_count,
+  COALESCE((SELECT sum(revision) FROM search.documents), 0)::bigint AS doc_rev_sum,
+  (SELECT count(*) FROM search.activities)::bigint AS act_count,
+  COALESCE((SELECT sum(revision) FROM search.activities), 0)::bigint AS act_rev_sum
+`
+
+type GetIndexRevisionRow struct {
+	Ready     bool
+	DocCount  int64
+	DocRevSum int64
+	ActCount  int64
+	ActRevSum int64
+}
+
+func (q *Queries) GetIndexRevision(ctx context.Context) (GetIndexRevisionRow, error) {
+	row := q.db.QueryRow(ctx, getIndexRevision)
+	var i GetIndexRevisionRow
+	err := row.Scan(
+		&i.Ready,
+		&i.DocCount,
+		&i.DocRevSum,
+		&i.ActCount,
+		&i.ActRevSum,
+	)
+	return i, err
+}
+
 const getStateStatus = `-- name: GetStateStatus :one
 SELECT
     ready,

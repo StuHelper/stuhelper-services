@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -80,9 +81,29 @@ func TestActivityCalendarMigrationExactApproximateAndRollback(t *testing.T) {
 	}
 	assertPending := func(eventType string, count int) {
 		t.Helper()
-		rows, err := repo.PendingOutbox(ctx, 100, nil)
-		if err != nil || len(rows) != count {
-			t.Fatalf("pending=%d, want %d: %v", len(rows), count, err)
+		qRows, err := repo.Pool.Query(ctx, `SELECT payload FROM favorites.outbox_events WHERE status = 'pending' ORDER BY seq ASC`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer qRows.Close()
+		var rows []struct {
+			Type string `json:"type"`
+		}
+		for qRows.Next() {
+			var raw []byte
+			if err := qRows.Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var env struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(raw, &env); err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, env)
+		}
+		if len(rows) != count {
+			t.Fatalf("pending=%d, want %d", len(rows), count)
 		}
 		for _, row := range rows {
 			if row.Type != eventType {

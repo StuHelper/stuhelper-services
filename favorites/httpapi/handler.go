@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/StuHelper/stuhelper-platform/transport"
@@ -59,7 +57,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")
 	ctx := r.Context()
 	var out any
-	conditional := false
 	if r.Method == http.MethodGet && len(parts) == 1 {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
@@ -87,8 +84,21 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				failure(w, f.ErrInput)
 				return
 			}
-			conditional = true
-			out, e = h.Service.ListFolders(ctx, owner, q.Get("after"), limit)
+			after := q.Get("after")
+			if after == "" && limit >= 1 && limit <= 100 {
+				rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
+				if revErr != nil {
+					failure(w, revErr)
+					return
+				}
+				if okRev {
+					transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+						return h.Service.ListFolders(ctx, owner, after, limit)
+					})
+					return
+				}
+			}
+			out, e = h.Service.ListFolders(ctx, owner, after, limit)
 		case "items":
 			if !singleQuery(q, "after", "limit", "kind", "folder_id", "q", "sort") {
 				failure(w, f.ErrInput)
@@ -103,8 +113,21 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				failure(w, f.ErrInput)
 				return
 			}
-			conditional = true
-			out, e = h.Service.List(ctx, owner, f.Filter{TargetIDs: targets, After: q.Get("after"), Limit: limit, FolderID: q.Get("folder_id"), Kind: q.Get("kind"), Query: q.Get("q"), Sort: q.Get("sort")})
+			filter := f.Filter{TargetIDs: targets, After: q.Get("after"), Limit: limit, FolderID: q.Get("folder_id"), Kind: q.Get("kind"), Query: q.Get("q"), Sort: q.Get("sort")}
+			if filter.After == "" && filter.Limit >= 1 && filter.Limit <= 100 && filter.FolderID == "" && len(filter.TargetIDs) == 0 && (filter.Kind == "" || filter.Kind == "course" || filter.Kind == "teacher" || filter.Kind == "resource") && (filter.Sort == "" || filter.Sort == "newest" || filter.Sort == "name") && filter.Query == "" {
+				rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
+				if revErr != nil {
+					failure(w, revErr)
+					return
+				}
+				if okRev {
+					transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+						return h.Service.List(ctx, owner, filter)
+					})
+					return
+				}
+			}
+			out, e = h.Service.List(ctx, owner, filter)
 		case "export":
 			if !singleQuery(q, "folder_id", "kind", "after", "limit") {
 				failure(w, f.ErrInput)
@@ -202,19 +225,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if e != nil {
 		failure(w, e)
-		return
-	}
-	if conditional {
-		encoded, err := json.Marshal(out)
-		if err != nil {
-			failure(w, f.ErrUnavailable)
-			return
-		}
-		sum := sha256.Sum256(encoded)
-		transport.RespondConditionalBytes(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, false, transport.EncodedPayload{
-			ETagRevision: hex.EncodeToString(sum[:]),
-			RawJSON:      encoded,
-		})
 		return
 	}
 	w.WriteHeader(http.StatusOK)

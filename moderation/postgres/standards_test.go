@@ -206,9 +206,10 @@ INSERT INTO moderation.outbox(id, data, delivered) VALUES
 		if _, err := p.Exec(ctx, `UPDATE moderation.outbox_events SET status='delivering', lease_owner='worker-1', lease_until=clock_timestamp() + interval '30 seconds' WHERE id=$1`, leaseID); err != nil {
 			t.Fatal(err)
 		}
-		repo := &mpg.Repository{Pool: p}
-		if err := repo.ConfirmOutbox(ctx, "ev-leased"); err == nil {
-			t.Fatal("ConfirmOutbox clobbered active delivering lease")
+		if n, err := q.RelayBatch(ctx, p, 10, func(context.Context, outbox.Event) error {
+			return errors.New("should not deliver actively leased row")
+		}); err != nil || n != 0 {
+			t.Fatalf("RelayBatch clobbered active delivering lease: n=%d err=%v", n, err)
 		}
 		var leaseStatus string
 		if err := p.QueryRow(ctx, `SELECT status FROM moderation.outbox_events WHERE id=$1`, leaseID).Scan(&leaseStatus); err != nil || leaseStatus != "delivering" {

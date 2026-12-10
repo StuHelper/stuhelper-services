@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper-platform/cache"
+	"github.com/StuHelper/stuhelper-platform/transport"
 	"github.com/StuHelper/stuhelper-services/search/internal/activityday"
 )
 
@@ -28,14 +29,15 @@ type cursorKeyProvider interface {
 }
 
 type Service struct {
-	repo            Repository
-	sources         Sources
-	config          Config
-	fallbackKey     []byte
-	windowDays      int
-	popularCacheMu  sync.Mutex
-	popularCacheTTL time.Duration
-	popularCache    *cache.ReadThroughCache[popularCacheKey, []Target]
+	repo                Repository
+	sources             Sources
+	config              Config
+	fallbackKey         []byte
+	windowDays          int
+	popularCacheMu      sync.Mutex
+	popularCacheTTL     time.Duration
+	popularCache        *cache.ReadThroughCache[popularCacheKey, []Target]
+	popularPayloadCache *cache.ReadThroughCache[string, transport.EncodedPayload]
 }
 
 func New(repo Repository, sources Sources, c Config) (*Service, error) {

@@ -101,15 +101,12 @@ func TestSaveTaskSyncsColumnsReplayPreservesCanAppealAndExpiredKeyDoesNotCollide
 	if !ok {
 		t.Fatal("Service does not implement bounded Cleanup(ctx, limit)")
 	}
-	// Confirm one outbox event at current `now`, then advance 91 days (so replays, limits, and confirmed outbox expire, while unconfirmed outbox and <12m audit stay).
-	events, err := repo.PendingOutbox(ctx, 100, nil)
-	if err != nil || len(events) == 0 {
-		t.Fatalf("expected pending outbox events: %v", err)
+	// Deliver one outbox event at current `now`, then advance 91 days (so replays, limits, and delivered outbox expire, while pending outbox and <12m audit stay).
+	relayed := relayModerationOutbox(t, repo, 1)
+	if len(relayed) == 0 {
+		t.Fatalf("expected pending outbox events")
 	}
-	confirmedID := events[0].ID
-	if err = repo.ConfirmOutbox(ctx, confirmedID); err != nil {
-		t.Fatal(err)
-	}
+	confirmedID := relayed[0].ID
 	if _, err = migration.Exec(`UPDATE moderation.outbox_events SET sent_at=$1 WHERE payload->>'id'=$2`, now, confirmedID); err != nil {
 		t.Fatal(err)
 	}

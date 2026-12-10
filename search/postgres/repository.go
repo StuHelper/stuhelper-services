@@ -50,6 +50,22 @@ func splitAfter(after string) (string, string, bool) {
 	return src, id, true
 }
 
+// IndexRevision returns a lightweight revision stamp over ready search documents
+// and activities for conditional HTTP 304 short-circuiting.
+func (r *Repository) IndexRevision(ctx context.Context) (string, bool, error) {
+	if r == nil || r.Pool == nil {
+		return "", false, s.ErrUnavailable
+	}
+	row, err := db.New(r.Pool).GetIndexRevision(ctx)
+	if err != nil {
+		return "", false, safe(err)
+	}
+	if !row.Ready {
+		return "", false, nil
+	}
+	return fmt.Sprintf("srch:%d:%d:%d:%d", row.DocCount, row.DocRevSum, row.ActCount, row.ActRevSum), true, nil
+}
+
 func (r *Repository) CursorKey(ctx context.Context) ([]byte, error) {
 	if r == nil || r.Pool == nil {
 		return nil, s.ErrUnavailable

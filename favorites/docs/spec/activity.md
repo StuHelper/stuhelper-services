@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-06
+updated: 2026-12-10
 ---
 
 # 热门活动来源
@@ -12,7 +12,7 @@ updated: 2026-12-06
 
 事件类型为 `discovery.activity.v2`，`source` 为 `favorites`，`target.source` 为 `catalog`，唯一指标是 `favorites`。活动 ID 由种类、base64url 编码的规范目标 ID 和 北京时间日期组成，与 `subject` 相同，总长最多 512 字符。目标 ID 最多 200 个码点，拒绝控制字符。
 
-每个对象日维护独立单调修订。事件完整替换日快照，零值显式发送；零计数墓碑不会被迟到事件重新计数。事件、计数和修订历史在同一业务事务提交，并调用 pg_notify('favorites_outbox', '')。
+每个对象日维护独立单调修订。事件完整替换日快照，零值显式发送；零计数墓碑不会被迟到事件重新计数。事件、计数和修订历史在同一业务事务通过平台 `outbox.Queue.Enqueue` 写入 `favorites.outbox_events`，并在同一事务通知公共 `stuhelper_outbox` 频道。
 
 日快照只含来源、活动 ID、目标、日期、修订、可见性及本模块指标。每项公开计数为 0 至 1000000000，越界会返回错误并回滚本次计数写入。
 
@@ -48,7 +48,7 @@ postgres.Repository.ActivitySnapshot(ctx, fromDay, toDay, cursor, limit) 返回 
 
 统计目标按写入时的规范 ID 绑定。目录合并不搬运旧目标的历史计数，当前查询拒绝已经变成别名的旧目标。后续新增使用新的规范 ID，避免把不可证明的历史贡献复制到另一个对象。
 
-OutboxChannel 为 favorites_outbox。PendingOutbox(ctx, limit, excludeSubjects) 每批最多 100 条，最多排除 1000 个主题，排除在数据库 LIMIT 前完成。ConfirmOutbox(ctx, id) 在消费者持久提交后调用，重复确认保留首次 sent_at。
+OutboxChannel 统一为平台公共频道 `stuhelper_outbox`（载荷为 `favorites`）。投递统一由 `outbox.Queue.RelayBatch` 租约式批量领取与确认，单聚合按修订顺序串行推进，消费者持久提交后标记 `delivered`。
 
 Relay 先排除退避主题，再按可见待投递记录的 seq 升序取一批。较晚入队的课程事件不会挤掉已在等待的教师事件。同一主题内，活动桶行锁保证修订顺序。
 

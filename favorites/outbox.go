@@ -6,15 +6,7 @@ import (
 	"time"
 )
 
-const OutboxChannel = "favorites_outbox"
-
-// OutboxReader is a trusted relay port. The relay serializes each source/subject
-// and confirms only after every subscribed consumer durably accepts the event.
-// Exclude up to 1000 subjects currently backing off or awaiting manual handling.
-type OutboxReader interface {
-	PendingOutbox(context.Context, int, []string) ([]Envelope, error)
-	ConfirmOutbox(context.Context, string) error
-}
+const OutboxChannel = "stuhelper_outbox"
 
 // OutboxLag summarizes unsent outbox backlog for relay health checks and metrics.
 type OutboxLag struct {
@@ -41,6 +33,25 @@ func (s *Service) OutboxLag(ctx context.Context) (OutboxLag, error) {
 	}
 	lag.OldestAge = max(0, s.now().Sub(lag.OldestPendingAt))
 	return lag, nil
+}
+
+type OwnerRevisionReader interface {
+	OwnerRevision(context.Context, string) (string, error)
+}
+
+func (s *Service) OwnerRevision(ctx context.Context, owner string) (string, bool, error) {
+	if s.Repo == nil || owner == "" {
+		return "", false, nil
+	}
+	reader, ok := s.Repo.(OwnerRevisionReader)
+	if !ok {
+		return "", false, nil
+	}
+	rev, err := reader.OwnerRevision(ctx, owner)
+	if err != nil {
+		return "", false, err
+	}
+	return rev, true, nil
 }
 
 // Envelope carries either a discovery document or the minimal business revision.
