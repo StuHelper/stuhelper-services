@@ -175,8 +175,8 @@ func TestHTTPContractEncodingInputBoundariesAndSDKCompatibility(t *testing.T) {
 		if err := r.CheckRuntime(ctx); !errors.Is(err, f.ErrUnavailable) {
 			t.Fatalf("expected ErrUnavailable from CheckRuntime on nil repo/DB, got %v", err)
 		}
-		if _, err := r.PendingOutbox(ctx, 10, nil); !errors.Is(err, f.ErrUnavailable) {
-			t.Fatalf("expected ErrUnavailable from PendingOutbox on nil repo/DB, got %v", err)
+		if _, err := r.OutboxLag(ctx); !errors.Is(err, f.ErrUnavailable) {
+			t.Fatalf("expected ErrUnavailable from OutboxLag on nil repo/DB, got %v", err)
 		}
 	}
 	if err := postgres.Migrate(ctx, nil); !errors.Is(err, f.ErrUnavailable) {

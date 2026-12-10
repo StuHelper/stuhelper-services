@@ -52,7 +52,7 @@ HTTP 任务、策略、健康和反馈接口位于 `/api/v1/moderation/`，使�
 
 资料模块已接收发布请求时，审核任务仍显示处理中。审核 worker 按同一决定 ID 读取资料发布结果。发布失败记为 `publication_failed`，审核重试恢复同一发布操作。通知使用实际发布终态。
 
-决定和终态分别写入同事务 outbox。backend 读取事件、监听 `moderation_outbox`、补读积压，并将终态交由通知消费者处理。消费者持久化后确认事件。每批最多 100 条，可在分页前排除最多 1000 个暂缓主题。事件字段见[审核事件契约](contracts/events.md)。
+决定和终态分别写入同事务 outbox。backend 通过平台 `outbox.Queue.RelayBatch` 领取事件、监听公共 `stuhelper_outbox` 频道、补读积压，并将终态交由通知消费者处理。消费者持久化后标记事件已送达。事件字段见[审核事件契约](contracts/events.md)。
 
 可信宿主通过 `Repository.ReadAudit` 查询按当前授权过滤的脱敏记录，单次最多 101 条。以事务可见性快照排除回填和延迟提交，实际修改或删除会使旧快照失效。字段与分页约定见[审核审计查询](contracts/audit.md)。
 

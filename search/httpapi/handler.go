@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/StuHelper/stuhelper-platform/transport"
@@ -76,11 +74,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var out any
-	conditional := false
 	switch r.URL.Path {
 	case "/api/v1/search":
-		conditional = true
-		out, e = h.Service.SearchWithParams(r.Context(), user, s.SearchParams{
+		params := s.SearchParams{
 			Sort:      q.Get("sort"),
 			Query:     q.Get("q"),
 			Kind:      q.Get("kind"),
@@ -89,33 +85,34 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			TeacherID: q.Get("teacher_id"),
 			Cursor:    q.Get("cursor"),
 			Limit:     limit,
-		})
+		}
+		if params.Cursor == "" && params.Limit >= 1 && params.Limit <= 100 && params.Query != "" && len(params.Query) <= 200 && (params.Sort == "" || params.Sort == "relevance" || params.Sort == "recent") && (params.Kind == "" || params.Kind == "school" || params.Kind == "course" || params.Kind == "teacher" || params.Kind == "review" || params.Kind == "resource") {
+			if rev, okRev, revErr := h.Service.IndexRevision(r.Context()); revErr == nil && okRev {
+				transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+					return h.Service.SearchWithParams(r.Context(), user, params)
+				})
+				return
+			}
+		}
+		out, e = h.Service.SearchWithParams(r.Context(), user, params)
 	case "/api/v1/search/popular":
-		conditional = true
-		out, e = h.Service.PopularWithParams(r.Context(), user, s.PopularParams{
+		payload, err := h.Service.PopularEncoded(r.Context(), user, s.PopularParams{
 			Kind:     q.Get("kind"),
 			SchoolID: q.Get("school_id"),
 			Cursor:   q.Get("cursor"),
 			Limit:    limit,
 		})
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		transport.RespondConditionalBytes(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, false, payload)
+		return
 	case "/api/v1/search/my-votes":
 		out, e = h.Service.MyVotes(r.Context(), user, q.Get("cursor"), limit)
 	}
 	if e != nil {
 		fail(w, r, e)
-		return
-	}
-	if conditional {
-		encoded, err := json.Marshal(out)
-		if err != nil {
-			fail(w, r, s.ErrUnavailable)
-			return
-		}
-		sum := sha256.Sum256(encoded)
-		transport.RespondConditionalBytes(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, false, transport.EncodedPayload{
-			ETagRevision: hex.EncodeToString(sum[:]),
-			RawJSON:      encoded,
-		})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(out)

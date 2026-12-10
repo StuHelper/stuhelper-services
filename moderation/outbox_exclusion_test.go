@@ -2,12 +2,14 @@ package moderation_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/outbox"
+	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
 func TestOutboxExcludesDeferredSubjectsBeforeLimit(t *testing.T) {
@@ -36,46 +38,30 @@ func TestOutboxExcludesDeferredSubjectsBeforeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, err := repo.PendingOutbox(context.Background(), 100, nil)
-	if err != nil || len(baseline) != 100 {
-		t.Fatal(len(baseline), err)
-	}
-	empty, err := repo.PendingOutbox(context.Background(), 100, []string{})
-	if err != nil || !reflect.DeepEqual(empty, baseline) {
-		t.Fatal("empty differs from nil", err)
-	}
-	for _, event := range baseline {
-		if event.Subject != "a-blocked" {
-			t.Fatal("fixture did not reproduce queue head", event)
-		}
-	}
-	exclusions := []string{"a-blocked"}
-	for len(exclusions) < 1000 {
-		exclusions = append(exclusions, fmt.Sprintf("missing-%d", len(exclusions)))
-	}
-	ready, err := repo.PendingOutbox(context.Background(), 100, exclusions)
+	q, err := outbox.New("moderation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := []string{}
-	for _, event := range ready {
-		ids = append(ids, event.ID)
+	deliveredReady := map[string]bool{}
+	for round := 0; round < 5 && len(deliveredReady) < 4; round++ {
+		_, err := q.RelayBatch(context.Background(), repo.Pool, 50, func(_ context.Context, ev outbox.Event) error {
+			var env m.Envelope
+			if err := json.Unmarshal(ev.Payload, &env); err != nil {
+				return err
+			}
+			if env.Subject == "a-blocked" {
+				return errors.New("synthetic blocked subject")
+			}
+			deliveredReady[env.ID] = true
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	if !reflect.DeepEqual(ids, []string{"x", "y", "z", "w"}) {
-		t.Fatal("remaining subject order", ids)
-	}
-	if err := repo.ConfirmOutbox(context.Background(), "x"); err != nil {
-		t.Fatal(err)
-	}
-	next, err := repo.PendingOutbox(context.Background(), 1, []string{"a-blocked", "c-ready", "a-blocked"})
-	if err != nil || len(next) != 1 || next[0].ID != "y" {
-		t.Fatal("sent filtering and order", next, err)
-	}
-	all, err := repo.PendingOutbox(context.Background(), 100, []string{"a-blocked", "b-ready", "c-ready"})
-	if err != nil || len(all) != 0 {
-		t.Fatal("all subjects excluded", all, err)
-	}
-	if _, err := repo.PendingOutbox(context.Background(), 100, append(exclusions, "too-many")); !errors.Is(err, m.ErrInput) {
-		t.Fatal("exclusion bound", err)
+	for _, wantID := range []string{"w", "x", "y", "z"} {
+		if !deliveredReady[wantID] {
+			t.Fatalf("blocked subject starved ready event %q (delivered=%v)", wantID, deliveredReady)
+		}
 	}
 }

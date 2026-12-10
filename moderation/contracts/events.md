@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-02
+updated: 2026-12-10
 ---
 
 # 审核事件契约
@@ -20,9 +20,9 @@ moderation.decided.v1 与决定同事务写入，表示决定已保存。moderat
 
 教师主页目标的 content_kind 为 teacher_homepage，object_id 为 teacher-homepage: 加目录规范 ID。结果通知以举报回执为目标。
 
-所有 outbox 写入在同一事务执行 pg_notify('moderation_outbox', '')。通知仅用于唤醒，数据以 outbox 为准。回滚不产生事件或通知。
+所有 outbox 写入在同一事务通过平台 `outbox.Queue.Enqueue` 写入 `moderation.outbox_events` 并通知公共 `stuhelper_outbox` 频道（载荷 `moderation`）。通知仅用于唤醒，数据以 outbox 为准。回滚不产生事件或通知。
 
-Go OutboxReader 提供 PendingOutbox(ctx, limit, excludeSubjects) 与 ConfirmOutbox(ctx, id)。limit 为 1–100，按 subject、revision、ID 排序，查询 sent_at IS NULL 部分索引。确认仅在消费者事务成功后调用，重复确认成功，未知 ID 返回 not_found。
+事件投递统一由平台 `outbox.Queue.RelayBatch` 按租约领取与确认：每个聚合同一时间只租出一条待发送记录，按修订与序列号递增顺序推进，消费者事务成功后标记 `delivered`，失败则指数退避或转死信。
 
 relay 启动、重连和每 60 秒兜底读取未发送事件，收到通知立即排空积压。相同 source/subject 串行处理，失败阻止后续修订超前。5 秒指数退避至 1 小时，24 小时后转人工处理，重试保留原 ID。
 

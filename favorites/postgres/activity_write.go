@@ -26,10 +26,7 @@ func mustFavoritesOutbox() *outbox.Queue {
 // Bucket row locks serialize independent actors. Callers update keys in ID order
 // when an operation affects multiple buckets, avoiding inverse lock acquisition.
 func (t *transaction) changeActivity(kind, target string, delta int64, at time.Time) error {
-	if err := t.changeActivities([]activityDelta{{kind: kind, target: target, delta: delta}}, at); err != nil {
-		return err
-	}
-	return t.notifyOutbox()
+	return t.changeActivities([]activityDelta{{kind: kind, target: target, delta: delta}}, at)
 }
 
 type activityDelta struct {
@@ -95,37 +92,34 @@ func (t *transaction) changeActivities(changes []activityDelta, at time.Time) er
 	if len(items) == 0 {
 		return nil
 	}
-	if len(items) == 1 {
-		payload, err := json.Marshal(items[0].envelope)
-		if err != nil {
-			return m.ErrUnavailable
-		}
-		if _, err := favoritesOutbox.Enqueue(t.ctx, t.tx, outbox.Event{
-			Topic:       items[0].envelope.Type,
-			AggregateID: items[0].envelope.Subject,
-			Revision:    items[0].revision,
-			Payload:     payload,
-		}); err != nil {
-			return safe(err)
-		}
-		return nil
-	}
 	slices.SortFunc(items, func(a, b pendingEnvelope) int {
 		return strings.Compare(a.envelope.Subject, b.envelope.Subject)
 	})
-	lockKeys := make([]string, len(items))
-	ordered := make([]m.Envelope, len(items))
-	for i, item := range items {
-		keyJSON, _ := json.Marshal([2]string{"favorites", item.envelope.Subject})
-		lockKeys[i] = string(keyJSON)
-		ordered[i] = item.envelope
+	if len(items) > 1 {
+		prefix := make([]m.Envelope, len(items)-1)
+		for i := range prefix {
+			prefix[i] = items[i].envelope
+		}
+		batchRaw, err := json.Marshal(prefix)
+		if err != nil {
+			return m.ErrUnavailable
+		}
+		if err := t.q.EnqueueActivityOutboxBatch(t.ctx, batchRaw); err != nil {
+			return safe(err)
+		}
 	}
-	orderedRaw, err := json.Marshal(ordered)
+	last := items[len(items)-1]
+	payload, err := json.Marshal(last.envelope)
 	if err != nil {
 		return m.ErrUnavailable
 	}
-	return safe(t.q.EnqueueActivityOutboxBatch(t.ctx, db.EnqueueActivityOutboxBatchParams{
-		Column1: orderedRaw,
-		Column2: lockKeys,
-	}))
+	if _, err := favoritesOutbox.Enqueue(t.ctx, t.tx, outbox.Event{
+		Topic:       last.envelope.Type,
+		AggregateID: last.envelope.Subject,
+		Revision:    last.revision,
+		Payload:     payload,
+	}); err != nil {
+		return safe(err)
+	}
+	return nil
 }

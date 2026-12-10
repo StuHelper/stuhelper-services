@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-10
 ---
 
 # Search 实施状态
@@ -30,6 +30,6 @@ CI 在 develop、main 的推送和目标分支为两者的 PR 上运行隔离 Po
 
 ## 生产与待验证
 
-StuHelper v0.1.31 生产基线记录已启用搜索，发行组合锁定 search v0.1.2。[StuHelper v0.1.31](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)
+StuHelper v0.1.31 生产状态记录已启用搜索，发行组合锁定 search v0.1.2。[StuHelper v0.1.31](https://github.com/StuHelper/stuhelper/releases/tag/v0.1.31)
 
 真实账号的跨模块可见性验证和从来源提交到索引可见的 60 秒目标仍待验证。

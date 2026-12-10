@@ -1,19 +1,11 @@
 package moderation
 
 import (
-	"context"
 	"strconv"
 	"time"
 )
 
-const OutboxChannel = "moderation_outbox"
-
-// OutboxReader is a trusted relay port. Confirm only after durable consumption.
-type OutboxReader interface {
-	// PendingOutbox excludes at most 1000 subjects before applying the 1–100 limit.
-	PendingOutbox(context.Context, int, []string) ([]Envelope, error)
-	ConfirmOutbox(context.Context, string) error
-}
+const OutboxChannel = "stuhelper_outbox"
 
 type Envelope struct {
 	SpecVersion     string     `json:"specversion"`

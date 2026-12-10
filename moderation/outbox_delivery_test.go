@@ -27,7 +27,7 @@ func TestOutboxCommitNotificationAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close(context.Background())
-	if _, err = listener.Exec(context.Background(), "LISTEN moderation_outbox"); err != nil {
+	if _, err = listener.Exec(context.Background(), "LISTEN "+m.OutboxChannel); err != nil {
 		t.Fatal(err)
 	}
 	publish := func(id string, rollback bool) error {
@@ -61,7 +61,7 @@ func TestOutboxCommitNotificationAndRollback(t *testing.T) {
 	wait, cancel = context.WithTimeout(context.Background(), time.Second)
 	n, err := listener.WaitForNotification(wait)
 	cancel()
-	if err != nil || n.Channel != m.OutboxChannel || n.Payload != "" {
+	if err != nil || n.Channel != m.OutboxChannel || n.Payload != "moderation" {
 		t.Fatalf("missing commit notification: %v %v", n, err)
 	}
 	// No listener is required to retain a durable backlog.
@@ -74,35 +74,18 @@ func TestOutboxCommitNotificationAndRollback(t *testing.T) {
 		}
 	}
 
-	events, err := repo.PendingOutbox(context.Background(), 100, nil)
-	if err != nil || len(events) != 100 {
-		t.Fatalf("batch: %d %v", len(events), err)
-	}
-	again, err := repo.PendingOutbox(context.Background(), 100, nil)
-	if err != nil || again[0].ID != events[0].ID {
-		t.Fatal("redelivery changed ID", err)
+	events := relayModerationOutbox(t, repo, 100)
+	if len(events) != 100 {
+		t.Fatalf("batch: %d", len(events))
 	}
 	for _, event := range events {
 		if event.SpecVersion != "1.0" || event.Source != "moderation" || event.Data.Revision != 1 {
 			t.Fatal("invalid envelope", event)
 		}
-		for range 2 {
-			if err := repo.ConfirmOutbox(context.Background(), event.ID); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
-	rest, err := repo.PendingOutbox(context.Background(), 100, nil)
-	if err != nil || len(rest) != 2 {
-		t.Fatalf("remaining: %d %v", len(rest), err)
-	}
-	for _, limit := range []int{0, 101} {
-		if _, err := repo.PendingOutbox(context.Background(), limit, nil); !errors.Is(err, m.ErrInput) {
-			t.Fatal("unbounded read", err)
-		}
-	}
-	if err := repo.ConfirmOutbox(context.Background(), "missing"); !errors.Is(err, m.ErrNotFound) {
-		t.Fatal(err)
+	rest := relayModerationOutbox(t, repo, 100)
+	if len(rest) != 2 {
+		t.Fatalf("remaining: %d", len(rest))
 	}
 }
 
@@ -111,7 +94,6 @@ func TestDecisionResultsAreDurableAndReplaySafe(t *testing.T) {
 		for _, action := range []string{"publish", "dismiss", "hide"} {
 			t.Run(kind+"/"+action, func(t *testing.T) {
 				s, _, _ := fixture(t)
-				relay := s.Repo.(m.OutboxReader)
 				p := m.Principal{Subject: "author"}
 				if kind == "report" {
 					p.Subject = "reporter"
@@ -137,10 +119,7 @@ func TestDecisionResultsAreDurableAndReplaySafe(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				events, err := relay.PendingOutbox(context.Background(), 100, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				events := listPendingModerationOutbox(t, s.Repo)
 				results := 0
 				for _, event := range events {
 					if event.Type != "moderation.result.v1" {
@@ -179,9 +158,9 @@ func TestDecisionOutboxFailureRollsBackDecision(t *testing.T) {
 	if err != nil || current.State != "waiting" || current.Revision != task.Revision || current.Decision != nil {
 		t.Fatal("decision escaped rollback", current, err)
 	}
-	events, err := repo.PendingOutbox(context.Background(), 100, nil)
-	if err != nil || len(events) != 1 || events[0].Type != "moderation.submitted.v1" {
-		t.Fatal("result escaped rollback", events, err)
+	events := listPendingModerationOutbox(t, repo)
+	if len(events) != 1 || events[0].Type != "moderation.submitted.v1" {
+		t.Fatal("result escaped rollback", events)
 	}
 	_, err = db.Exec(`DROP TRIGGER fail_outbox ON moderation.outbox_events`)
 	if err != nil {

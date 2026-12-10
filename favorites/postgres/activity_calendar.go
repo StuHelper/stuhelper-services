@@ -92,7 +92,7 @@ func switchActivityCalendar(ctx context.Context, tx pgx.Tx, q *db.Queries, shang
 	if err := q.UpdateActivityCalendarState(ctx, shanghai); err != nil {
 		return err
 	}
-	return q.NotifyOutbox(ctx, f.OutboxChannel)
+	return nil
 }
 
 func seedActivityCalendar(ctx context.Context, tx pgx.Tx, q *db.Queries, asOf time.Time) error {

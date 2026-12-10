@@ -567,3 +567,11 @@ WHERE (source, id) IN (
     ORDER BY a.day ASC, a.source COLLATE "C" ASC, a.id COLLATE "C" ASC
     LIMIT $2
 );
+
+-- name: GetIndexRevision :one
+SELECT
+  COALESCE((SELECT ready FROM search.state WHERE id = true), false)::boolean AS ready,
+  (SELECT count(*) FROM search.documents)::bigint AS doc_count,
+  COALESCE((SELECT sum(revision) FROM search.documents), 0)::bigint AS doc_rev_sum,
+  (SELECT count(*) FROM search.activities)::bigint AS act_count,
+  COALESCE((SELECT sum(revision) FROM search.activities), 0)::bigint AS act_rev_sum;

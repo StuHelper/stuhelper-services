@@ -263,5 +263,5 @@ func (t *transaction) Event(v m.Event) error {
 	}); err != nil {
 		return safe(err)
 	}
-	return safe(t.q.NotifyOutbox(t.ctx))
+	return nil
 }

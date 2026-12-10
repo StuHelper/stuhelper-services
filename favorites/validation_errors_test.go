@@ -57,9 +57,9 @@ func TestUnicodeActivityIDCursorValidationAndSanitizedDatabaseErrors(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending, err := x.repo.PendingOutbox(ctx, 10, nil)
-	if err != nil || len(pending) == 0 {
-		t.Fatalf("expected pending outbox event, got %v, %v", pending, err)
+	pending := listPendingFavoritesOutbox(t, x.repo)
+	if len(pending) == 0 {
+		t.Fatalf("expected pending outbox event, got %v", pending)
 	}
 	for _, ev := range pending {
 		b, _ := json.Marshal(ev)

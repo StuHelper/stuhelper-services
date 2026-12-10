@@ -169,10 +169,7 @@ func TestTeacherHomepageComplaintQueueAndScope(t *testing.T) {
 	if got, err := s.Get(ctx, m.Principal{Subject: "reporter-two"}, second.ID); err != nil || got.State != "applied" {
 		t.Fatal("report receipt missed outcome", got, err)
 	}
-	events, err := repo.PendingOutbox(ctx, 100, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	events := listPendingModerationOutbox(t, repo)
 	result := false
 	for _, event := range events {
 		if event.Type == "moderation.result.v1" && event.Data.TaskID == second.ID {

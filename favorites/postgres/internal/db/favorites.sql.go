@@ -138,24 +138,6 @@ func (q *Queries) CheckRuntimeUnsafe(ctx context.Context) (bool, error) {
 	return unsafe, err
 }
 
-const confirmOutbox = `-- name: ConfirmOutbox :execrows
-UPDATE favorites.outbox_events
-SET status = 'delivered',
-    sent_at = COALESCE(sent_at, clock_timestamp()),
-    lease_owner = NULL,
-    lease_until = NULL
-WHERE (payload->>'id' = $1::text OR id::text = $1::text)
-  AND (status IN ('pending', 'delivered') OR (status = 'delivering' AND (lease_until IS NULL OR lease_until <= clock_timestamp())))
-`
-
-func (q *Queries) ConfirmOutbox(ctx context.Context, dollar_1 string) (int64, error) {
-	result, err := q.db.Exec(ctx, confirmOutbox, dollar_1)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const countFolders = `-- name: CountFolders :one
 SELECT count(*) FROM favorites.folders WHERE owner_key = $1
 `
@@ -295,36 +277,14 @@ func (q *Queries) DeleteReplay(ctx context.Context, arg DeleteReplayParams) erro
 }
 
 const enqueueActivityOutboxBatch = `-- name: EnqueueActivityOutboxBatch :exec
-WITH locks AS (
-    SELECT pg_advisory_xact_lock(h)
-    FROM (
-        SELECT DISTINCT hashtextextended(k, 612091) AS h
-        FROM unnest($2::text[]) AS k
-        ORDER BY h
-    ) ordered
-), inserted AS (
-    INSERT INTO favorites.outbox_events(topic, aggregate_id, revision, payload)
-    SELECT
-        v->>'type',
-        v->>'subject',
-        (v->'data'->>'revision')::bigint,
-        v
-    FROM jsonb_array_elements($1::jsonb) AS v
-    CROSS JOIN (SELECT count(*) FROM locks) _
-    ORDER BY (v->>'subject') COLLATE "C"
-    RETURNING 1
-)
-SELECT pg_notify('stuhelper_outbox', 'favorites')
-WHERE EXISTS (SELECT 1 FROM inserted)
+INSERT INTO favorites.outbox_events(topic, aggregate_id, revision, payload)
+SELECT elem->>'type', elem->>'subject', (elem->'data'->>'revision')::bigint, elem
+FROM jsonb_array_elements($1::jsonb) AS elem
+ORDER BY elem->>'subject' COLLATE "C"
 `
 
-type EnqueueActivityOutboxBatchParams struct {
-	Column1 []byte
-	Column2 []string
-}
-
-func (q *Queries) EnqueueActivityOutboxBatch(ctx context.Context, arg EnqueueActivityOutboxBatchParams) error {
-	_, err := q.db.Exec(ctx, enqueueActivityOutboxBatch, arg.Column1, arg.Column2)
+func (q *Queries) EnqueueActivityOutboxBatch(ctx context.Context, dollar_1 []byte) error {
+	_, err := q.db.Exec(ctx, enqueueActivityOutboxBatch, dollar_1)
 	return err
 }
 
@@ -605,6 +565,36 @@ func (q *Queries) GetOwnerClosureID(ctx context.Context, ownerKey string) (pgtyp
 	var closure_id pgtype.Text
 	err := row.Scan(&closure_id)
 	return closure_id, err
+}
+
+const getOwnerRevision = `-- name: GetOwnerRevision :one
+SELECT
+    (SELECT count(*) FROM favorites.folders AS f WHERE f.owner_key = $1::text)::bigint AS folder_count,
+    COALESCE((SELECT sum(f.revision) FROM favorites.folders AS f WHERE f.owner_key = $1::text), 0)::bigint AS folder_rev,
+    (SELECT count(*) FROM favorites.items AS i WHERE i.owner_key = $1::text)::bigint AS item_count,
+    COALESCE((SELECT sum(i.revision) FROM favorites.items AS i WHERE i.owner_key = $1::text), 0)::bigint AS item_rev,
+    (SELECT count(*) FROM favorites.owners AS o WHERE o.owner_key = $1::text AND o.closure_id IS NOT NULL)::bigint AS closed_count
+`
+
+type GetOwnerRevisionRow struct {
+	FolderCount int64
+	FolderRev   int64
+	ItemCount   int64
+	ItemRev     int64
+	ClosedCount int64
+}
+
+func (q *Queries) GetOwnerRevision(ctx context.Context, dollar_1 string) (GetOwnerRevisionRow, error) {
+	row := q.db.QueryRow(ctx, getOwnerRevision, dollar_1)
+	var i GetOwnerRevisionRow
+	err := row.Scan(
+		&i.FolderCount,
+		&i.FolderRev,
+		&i.ItemCount,
+		&i.ItemRev,
+		&i.ClosedCount,
+	)
+	return i, err
 }
 
 const getReplay = `-- name: GetReplay :one
@@ -1272,51 +1262,6 @@ func (q *Queries) ListOwnerActivityBatch(ctx context.Context, arg ListOwnerActiv
 	return items, nil
 }
 
-const listPendingOutbox = `-- name: ListPendingOutbox :many
-SELECT o.payload
-FROM favorites.outbox_events o
-WHERE o.status = 'pending'
-  AND o.next_attempt_at <= clock_timestamp()
-  AND NOT (o.aggregate_id = ANY(COALESCE($2::text[], ARRAY[]::text[])))
-  AND NOT EXISTS (
-      SELECT 1
-      FROM favorites.outbox_events earlier
-      WHERE earlier.aggregate_id = o.aggregate_id
-        AND earlier.seq < o.seq
-        AND (
-            earlier.status IN ('delivering', 'dead_letter')
-            OR (earlier.status = 'pending' AND earlier.next_attempt_at > clock_timestamp())
-        )
-  )
-ORDER BY o.seq
-LIMIT $1
-`
-
-type ListPendingOutboxParams struct {
-	Limit   int32
-	Column2 []string
-}
-
-func (q *Queries) ListPendingOutbox(ctx context.Context, arg ListPendingOutboxParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, listPendingOutbox, arg.Limit, arg.Column2)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := [][]byte{}
-	for rows.Next() {
-		var payload []byte
-		if err := rows.Scan(&payload); err != nil {
-			return nil, err
-		}
-		items = append(items, payload)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockActivityCalendarTables = `-- name: LockActivityCalendarTables :exec
 LOCK TABLE favorites.activity_buckets, favorites.activity_history, favorites.outbox_events
 IN SHARE ROW EXCLUSIVE MODE
@@ -1453,15 +1398,6 @@ func (q *Queries) NeedsTargetResolution(ctx context.Context, arg NeedsTargetReso
 	var i NeedsTargetResolutionRow
 	err := row.Scan(&i.Closed, &i.Known, &i.FolderOk)
 	return i, err
-}
-
-const notifyOutbox = `-- name: NotifyOutbox :exec
-SELECT pg_notify($1::text, '')
-`
-
-func (q *Queries) NotifyOutbox(ctx context.Context, dollar_1 string) error {
-	_, err := q.db.Exec(ctx, notifyOutbox, dollar_1)
-	return err
 }
 
 const outboxLag = `-- name: OutboxLag :one

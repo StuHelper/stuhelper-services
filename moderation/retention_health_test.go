@@ -76,11 +76,8 @@ func TestNonFeedbackRetentionBoundedCleanupAndAuditSnapshotSafety(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// Confirm old-audit-outbox and set sent_at to 91 days ago; add a recently confirmed outbox (10 days ago); keep pending-outbox unconfirmed!
-	if err = repo.ConfirmOutbox(ctx, "old-audit-outbox"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = migration.Exec(`UPDATE moderation.outbox_events SET sent_at=$1 WHERE payload->>'id'='old-audit-outbox'`, now.Add(-91*24*time.Hour)); err != nil {
+	// Deliver old-audit-outbox and set sent_at to 91 days ago; keep pending-outbox unconfirmed!
+	if _, err = migration.Exec(`UPDATE moderation.outbox_events SET status='delivered', sent_at=$1 WHERE payload->>'id'='old-audit-outbox'`, now.Add(-91*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = migration.Exec(`INSERT INTO moderation.outbox_events(topic,aggregate_id,revision,payload,status,sent_at) VALUES('moderation.policy.v1','policy/school/reply',1,'{"id":"recent-sent","subject":"policy/school/reply","data":{"revision":1}}'::jsonb,'delivered',$1)`, now.Add(-10*24*time.Hour)); err != nil {

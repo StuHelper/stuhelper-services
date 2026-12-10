@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/StuHelper/stuhelper-platform/transport"
@@ -45,13 +43,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	readID, isSingleRead := singleSegmentReadID(path)
 
 	var out any
-	conditional := false
 	switch {
 	case path == "/admin/settings" && (r.Method == http.MethodGet || r.Method == http.MethodPut):
 		out, e = h.settings(w, r, owner)
 
 	case r.Method == http.MethodGet && path == "":
-		conditional = true
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
 			failure(w, n.ErrInput)
@@ -100,26 +96,90 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failure(w, n.ErrInput)
 			return
 		}
-		out, e = h.Service.ListFiltered(ctx, owner, n.ListQuery{
+		lq := n.ListQuery{
 			Cursor:     cursor,
 			Limit:      limit,
 			Box:        box,
 			Type:       kind,
 			UnreadOnly: unreadOnly,
-		})
+		}
+		if cursor == "" && limit >= 1 && limit <= 100 && (box == "" || box == "interaction" || box == "review" || box == "verification" || box == "system") && (kind == "" || kind == "interaction" || kind == "business" || kind == "security" || kind == "account") {
+			rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
+			if revErr != nil {
+				failure(w, revErr)
+				return
+			}
+			if okRev {
+				var loadErr error
+				ew := &conditionalErrorWriter{ResponseWriter: w, loadErr: &loadErr}
+				transport.RespondConditionalRevision(ew, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+					res, err := h.Service.ListFiltered(ctx, owner, lq)
+					loadErr = err
+					return res, err
+				})
+				if loadErr != nil {
+					w.Header().Del("ETag")
+					w.Header().Del("Vary")
+					w.Header().Set("Cache-Control", "no-store")
+					failure(w, loadErr)
+				}
+				return
+			}
+		}
+		out, e = h.Service.ListFiltered(ctx, owner, lq)
 	case r.Method == http.MethodGet && path == "/unread-count":
 		if !emptyQuery(r.URL.RawQuery) {
 			failure(w, n.ErrInput)
 			return
 		}
-		conditional = true
+		rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
+		if revErr != nil {
+			failure(w, revErr)
+			return
+		}
+		if okRev {
+			var loadErr error
+			ew := &conditionalErrorWriter{ResponseWriter: w, loadErr: &loadErr}
+			transport.RespondConditionalRevision(ew, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+				res, err := h.Service.UnreadSummary(ctx, owner)
+				loadErr = err
+				return res, err
+			})
+			if loadErr != nil {
+				w.Header().Del("ETag")
+				w.Header().Del("Vary")
+				w.Header().Set("Cache-Control", "no-store")
+				failure(w, loadErr)
+			}
+			return
+		}
 		out, e = h.Service.UnreadSummary(ctx, owner)
 	case r.Method == http.MethodGet && path == "/preferences":
 		if !emptyQuery(r.URL.RawQuery) {
 			failure(w, n.ErrInput)
 			return
 		}
-		conditional = true
+		rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
+		if revErr != nil {
+			failure(w, revErr)
+			return
+		}
+		if okRev {
+			var loadErr error
+			ew := &conditionalErrorWriter{ResponseWriter: w, loadErr: &loadErr}
+			transport.RespondConditionalRevision(ew, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+				res, err := h.Service.Preferences(ctx, owner)
+				loadErr = err
+				return res, err
+			})
+			if loadErr != nil {
+				w.Header().Del("ETag")
+				w.Header().Del("Vary")
+				w.Header().Set("Cache-Control", "no-store")
+				failure(w, loadErr)
+			}
+			return
+		}
 		out, e = h.Service.Preferences(ctx, owner)
 	case r.Method == http.MethodPut && path == "/preferences":
 		if !emptyQuery(r.URL.RawQuery) {
@@ -186,19 +246,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if e != nil {
 		failure(w, e)
-		return
-	}
-	if conditional {
-		encoded, err := json.Marshal(out)
-		if err != nil {
-			failure(w, n.ErrUnavailable)
-			return
-		}
-		sum := sha256.Sum256(encoded)
-		transport.RespondConditionalBytes(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, false, transport.EncodedPayload{
-			ETagRevision: hex.EncodeToString(sum[:]),
-			RawJSON:      encoded,
-		})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -330,4 +377,23 @@ func singleItemPath(path string) bool {
 	default:
 		return true
 	}
+}
+
+type conditionalErrorWriter struct {
+	http.ResponseWriter
+	loadErr *error
+}
+
+func (w *conditionalErrorWriter) WriteHeader(code int) {
+	if *w.loadErr != nil {
+		return
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *conditionalErrorWriter) Write(p []byte) (int, error) {
+	if *w.loadErr != nil {
+		return len(p), nil
+	}
+	return w.ResponseWriter.Write(p)
 }

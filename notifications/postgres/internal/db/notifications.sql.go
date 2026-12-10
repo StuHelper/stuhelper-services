@@ -336,6 +336,39 @@ func (q *Queries) GetOwnerPreferencesWithClosed(ctx context.Context, owner strin
 	return i, err
 }
 
+const getOwnerRevision = `-- name: GetOwnerRevision :one
+SELECT
+  (SELECT count(*) FROM notifications.items AS i WHERE i.owner = $1::text)::bigint AS item_count,
+  (SELECT count(*) FROM notifications.items AS i WHERE i.owner = $1::text AND i.read_at IS NULL)::bigint AS unread_count,
+  COALESCE((SELECT sum(i.count) FROM notifications.items AS i WHERE i.owner = $1::text), 0)::bigint AS agg_sum,
+  COALESCE((SELECT max(i.updated_at) FROM notifications.items AS i WHERE i.owner = $1::text), 'epoch'::timestamptz)::timestamptz AS latest_updated_at,
+  COALESCE((SELECT CASE WHEN p.reply_enabled THEN 2 ELSE 0 END + CASE WHEN p.like_enabled THEN 1 ELSE 0 END FROM notifications.preferences AS p WHERE p.owner = $1::text), -1)::bigint AS pref_bits,
+  (SELECT count(*) FROM notifications.closed_owners AS c WHERE c.owner = $1::text)::bigint AS closed_count
+`
+
+type GetOwnerRevisionRow struct {
+	ItemCount       int64
+	UnreadCount     int64
+	AggSum          int64
+	LatestUpdatedAt pgtype.Timestamptz
+	PrefBits        int64
+	ClosedCount     int64
+}
+
+func (q *Queries) GetOwnerRevision(ctx context.Context, dollar_1 string) (GetOwnerRevisionRow, error) {
+	row := q.db.QueryRow(ctx, getOwnerRevision, dollar_1)
+	var i GetOwnerRevisionRow
+	err := row.Scan(
+		&i.ItemCount,
+		&i.UnreadCount,
+		&i.AggSum,
+		&i.LatestUpdatedAt,
+		&i.PrefBits,
+		&i.ClosedCount,
+	)
+	return i, err
+}
+
 const getPreferencesForUpdate = `-- name: GetPreferencesForUpdate :one
 SELECT reply_enabled, like_enabled
 FROM notifications.preferences

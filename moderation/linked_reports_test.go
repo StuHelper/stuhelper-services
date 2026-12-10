@@ -103,10 +103,7 @@ func TestRelatedWaitingCountAndLinkedReportResolution(t *testing.T) {
 		t.Fatalf("expected 0 remaining waiting tasks: %+v %v", afterWork, err)
 	}
 
-	events, err := s.Repo.(m.OutboxReader).PendingOutbox(ctx, 100, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	events := listPendingModerationOutbox(t, s.Repo)
 	resultsByOwner := map[string]m.Envelope{}
 	for _, ev := range events {
 		if ev.Type == "moderation.result.v1" {

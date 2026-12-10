@@ -2,17 +2,14 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"time"
 
 	m "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/StuHelper/stuhelper-services/favorites/postgres/internal/db"
 )
 
-var (
-	_ m.OutboxReader   = (*Repository)(nil)
-	_ m.OutboxObserver = (*Repository)(nil)
-)
+var _ m.OutboxObserver = (*Repository)(nil)
 
 func (r *Repository) OutboxLag(ctx context.Context) (m.OutboxLag, error) {
 	if !r.readyDB() {
@@ -33,48 +30,21 @@ func (r *Repository) OutboxLag(ctx context.Context) (m.OutboxLag, error) {
 	}, nil
 }
 
-func (r *Repository) PendingOutbox(ctx context.Context, limit int, excludeSubjects []string) ([]m.Envelope, error) {
-	if limit < 1 || limit > 100 || len(excludeSubjects) > 1000 {
-		return nil, m.ErrInput
-	}
+// OwnerRevision returns a lightweight per-owner revision token for conditional HTTP 304 checks.
+func (r *Repository) OwnerRevision(ctx context.Context, owner string) (string, error) {
 	if !r.readyDB() {
-		return nil, m.ErrUnavailable
+		return "", m.ErrUnavailable
 	}
-	rows, e := db.New(r.Pool).ListPendingOutbox(ctx, db.ListPendingOutboxParams{
-		Limit:   int32(limit),
-		Column2: excludeSubjects,
-	})
-	if e != nil {
-		return nil, safe(e)
+	row, err := db.New(r.Pool).GetOwnerRevision(ctx, owner)
+	if err != nil {
+		return "", safe(err)
 	}
-	out := make([]m.Envelope, 0, len(rows))
-	for _, raw := range rows {
-		var v m.Envelope
-		if json.Unmarshal(raw, &v) != nil {
-			return nil, m.ErrUnavailable
-		}
-		out = append(out, v)
+	if row.ClosedCount > 0 {
+		return "", m.WithReason(m.ErrForbidden, m.ReasonOwnerClosed)
 	}
-	return out, nil
-}
-
-func (r *Repository) ConfirmOutbox(ctx context.Context, id string) error {
-	if id == "" || len(id) > 200 {
-		return m.ErrInput
+	if row.FolderCount == 0 && row.FolderRev == 0 && row.ItemCount == 0 && row.ItemRev == 0 {
+		// First read initializes the owner's single default folder at revision 1.
+		return "fav:1:1:0:0:0", nil
 	}
-	if !r.readyDB() {
-		return m.ErrUnavailable
-	}
-	n, e := db.New(r.Pool).ConfirmOutbox(ctx, id)
-	if e != nil {
-		return safe(e)
-	}
-	if n == 0 {
-		return m.ErrNotFound
-	}
-	return nil
-}
-
-func (t *transaction) notifyOutbox() error {
-	return safe(t.q.NotifyOutbox(t.ctx, m.OutboxChannel))
+	return fmt.Sprintf("fav:%d:%d:%d:%d:%d", row.FolderCount, row.FolderRev, row.ItemCount, row.ItemRev, row.ClosedCount), nil
 }

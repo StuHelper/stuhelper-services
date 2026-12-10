@@ -100,8 +100,6 @@ func (t *transaction) removeOwnerActivity(at time.Time) error {
 			break
 		}
 	}
-	if changed {
-		return t.notifyOutbox()
-	}
+	_ = changed
 	return nil
 }

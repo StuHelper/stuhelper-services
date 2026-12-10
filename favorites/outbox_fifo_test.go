@@ -19,30 +19,28 @@ func TestPendingOutboxDeliversOldestEligibleEvents(t *testing.T) {
 	}
 	teacher := f.ActivityID("teacher", "teacher", x.s.Now())
 	course := f.ActivityID("course", "course", x.s.Now())
-	assert := func(subject string, revision int64, excluded []string) f.Envelope {
-		t.Helper()
-		page, err := x.repo.PendingOutbox(ctx, 1, excluded)
-		if err != nil || len(page) != 1 || page[0].Subject != subject {
-			t.Fatalf("want %s, got %v, %v", subject, page, err)
-		}
+	delivered := relayFavoritesOutbox(t, x.repo, 10)
+	if len(delivered) != 3 {
+		t.Fatalf("want 3 relayed events, got %d", len(delivered))
+	}
+	seenCourseRevs := []int64{}
+	sawTeacher := false
+	for _, ev := range delivered {
 		var activity f.Activity
-		if err := json.Unmarshal(page[0].Data, &activity); err != nil || activity.Revision != revision {
-			t.Fatalf("want revision %d, got %d, err %v", revision, activity.Revision, err)
+		if err := json.Unmarshal(ev.Data, &activity); err != nil {
+			t.Fatal(err)
 		}
-		return page[0]
+		switch ev.Subject {
+		case teacher:
+			if activity.Revision != 1 {
+				t.Fatalf("teacher rev=%d want 1", activity.Revision)
+			}
+			sawTeacher = true
+		case course:
+			seenCourseRevs = append(seenCourseRevs, activity.Revision)
+		}
 	}
-	first := assert(teacher, 1, nil)
-	second := assert(course, 1, []string{teacher})
-	if err := x.repo.ConfirmOutbox(ctx, first.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := assert(course, 1, nil); got.ID != second.ID {
-		t.Fatal("earliest course changed", got)
-	}
-	if err := x.repo.ConfirmOutbox(ctx, second.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := assert(course, 2, nil); got.ID == second.ID {
-		t.Fatal("confirmed event still pending")
+	if !sawTeacher || len(seenCourseRevs) != 2 || seenCourseRevs[0] != 1 || seenCourseRevs[1] != 2 {
+		t.Fatalf("unexpected delivery order: teacher=%v courseRevs=%v", sawTeacher, seenCourseRevs)
 	}
 }
