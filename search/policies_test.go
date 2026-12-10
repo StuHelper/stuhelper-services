@@ -180,3 +180,128 @@ func TestSearchPopularCachePolicyAndConditionalETag(t *testing.T) {
 		t.Fatalf("expected ErrUnavailable on policy store outage, got %v", err)
 	}
 }
+
+type failingSearchRepo struct {
+	s.Repository
+	err error
+}
+
+func (r failingSearchRepo) IndexRevision(context.Context) (string, bool, error) {
+	return "idx-rev-1", true, nil
+}
+
+func (r failingSearchRepo) Candidates(context.Context, s.Filter) ([]s.Candidate, error) {
+	return nil, r.err
+}
+
+func TestSearchConditionalGetPreservesErrorsWithoutDirtyETag(t *testing.T) {
+	_, repo, baseSrc, _ := setup(t)
+	for _, tc := range []struct {
+		name       string
+		err        error
+		query      string
+		wantStatus int
+	}{
+		{name: "index_building", err: s.ErrIndexBuilding, query: "/api/v1/search?q=course", wantStatus: http.StatusServiceUnavailable},
+		{name: "forbidden", err: s.ErrForbidden, query: "/api/v1/search?q=course", wantStatus: http.StatusForbidden},
+		{name: "invalid_input", err: s.ErrInput, query: "/api/v1/search?q=course", wantStatus: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, err := s.New(failingSearchRepo{Repository: repo, err: tc.err}, baseSrc, s.Config{
+				QueryTimeout:       5 * time.Second,
+				HeatWindow:         7 * 24 * time.Hour,
+				HeatWeights:        [4]float64{1, 1, 1, 1},
+				MinimumHeatSamples: 1,
+				Now:                func() time.Time { return now },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := httpapi.Handler{
+				Service: svc,
+				Authenticate: func(*http.Request) (string, error) {
+					return "alice", nil
+				},
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.query, nil))
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("got status %d, want %d (body=%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if rec.Header().Get("ETag") != "" {
+				t.Fatalf("unexpected dirty ETag %q on error response", rec.Header().Get("ETag"))
+			}
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("expected Cache-Control: no-store, got %q", rec.Header().Get("Cache-Control"))
+			}
+		})
+	}
+}
+
+func TestPopularEncodedInvalidatesOnTeacherIDsAndFormerNamesUpdate(t *testing.T) {
+	_, repo, baseSrc, _ := setup(t)
+	svc, err := s.New(repo, baseSrc, s.Config{
+		QueryTimeout:       5 * time.Second,
+		HeatWindow:         7 * 24 * time.Hour,
+		HeatWeights:        [4]float64{1, 1, 1, 1},
+		MinimumHeatSamples: 1,
+		Now:                func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1 := doc("catalog", "course", "c-meta")
+	c1.Title = "Compilers"
+	c1.Code = "CS401"
+	c1.FormerCodes = []string{"CS301"}
+	c1.FormerNames = []string{"Compiler Principles"}
+	c1.TeacherIDs = []string{"t-1"}
+	add(t, svc, baseSrc, c1)
+	act := s.ActivitySnapshot{
+		Source:   "catalog",
+		ID:       s.ActivityID(c1.Target, "2026-11-09"),
+		Target:   c1.Target,
+		Day:      "2026-11-09",
+		Revision: 1,
+		Visible:  true,
+		Metrics:  map[string]int64{"views": 20},
+	}
+	baseSrc.activities[act.Source+"/"+act.ID] = act
+	if err := svc.ConsumeActivity(context.Background(), s.ActivityEvent{
+		SpecVersion: "1.0",
+		ID:          "act-meta-1",
+		Source:      act.Source,
+		Type:        s.ActivityEventType,
+		Subject:     act.ID,
+		Time:        now,
+		Data:        act,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	params := s.PopularParams{Kind: "course", Limit: 10}
+	p1, err := svc.PopularEncoded(context.Background(), "alice", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Mutate ONLY TeacherIDs, FormerCodes, and FormerNames while keeping Title/Code/ID identical.
+	c1.TeacherIDs = []string{"t-1", "t-2"}
+	c1.FormerCodes = []string{"CS301", "CS201"}
+	c1.FormerNames = []string{"Compiler Principles", "Translators"}
+	baseSrc.docs[c1.Target] = c1
+
+	p2, err := svc.PopularEncoded(context.Background(), "alice", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1.ETagRevision == p2.ETagRevision {
+		t.Fatalf("expected new ETagRevision after TeacherIDs/FormerCodes/FormerNames update, still got %q", p2.ETagRevision)
+	}
+	var page s.Page
+	if err := json.Unmarshal(p2.RawJSON, &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || len(page.Items[0].TeacherIDs) != 2 || len(page.Items[0].FormerNames) != 2 || len(page.Items[0].FormerCodes) != 2 {
+		t.Fatalf("expected updated TeacherIDs/FormerNames/FormerCodes in PopularEncoded JSON, got %+v", page.Items)
+	}
+}

@@ -243,21 +243,36 @@ func (s *Service) currentTargets(ctx context.Context, user string, targets []Tar
 	return out, nil
 }
 
-func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularParams) (Page, error) {
+type resolvedPopularPage struct {
+	scope      string
+	targets    []Target
+	snapshot   string
+	offset     int
+	windowDays int
+	items      []Item
+	start      time.Time
+}
+
+func (s *Service) resolvePopularPage(ctx context.Context, user string, p PopularParams) (resolvedPopularPage, error) {
 	start := time.Now()
-	out := Page{Items: []Item{}, WindowDays: s.windowDays}
+	res := resolvedPopularPage{
+		windowDays: s.windowDays,
+		items:      []Item{},
+		start:      start,
+	}
 	if e := auth(user); e != nil {
-		return out, e
+		return res, e
 	}
 	if !validFilterID(p.SchoolID) || p.Limit < 1 || p.Limit > 100 || (p.Kind != "course" && p.Kind != "teacher" && p.Kind != "resource") {
-		return out, ErrInput
+		return res, ErrInput
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
 	defer cancel()
 	scope := "popular:" + p.Kind + ":" + p.SchoolID
+	res.scope = scope
 	after, err := s.openCursor(ctx, scope, user, p.Cursor)
 	if err != nil {
-		return out, err
+		return res, err
 	}
 	var targets []Target
 	var snapshot string
@@ -266,7 +281,7 @@ func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularP
 		var policy RankingPolicy
 		policy, err = s.currentRankingPolicy(ctx)
 		if err == nil {
-			out.WindowDays = policy.WindowDays
+			res.windowDays = policy.WindowDays
 			targets, err = s.cachedRankedTargets(ctx, user, p.Kind, s.config.Now(), policy)
 		}
 	} else {
@@ -274,59 +289,79 @@ func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularP
 		var ok bool
 		snapshot, position, ok = strings.Cut(after, ":")
 		if !ok || len(snapshot) != 32 {
-			return out, ErrInput
+			return res, ErrInput
 		}
 		index, days, hasDays := strings.Cut(position, ":")
 		offset, err = strconv.Atoi(index)
 		if err != nil || offset < 1 {
-			return out, ErrInput
+			return res, ErrInput
 		}
 		if !hasDays {
 			// Older cursors refer to rankings built with the UTC calendar.
-			return out, ErrSnapshotExpired
+			return res, ErrSnapshotExpired
 		}
-		out.WindowDays, err = strconv.Atoi(days)
-		if err != nil || out.WindowDays < 1 || out.WindowDays > activityday.MaxWindowDays {
-			return out, ErrInput
+		res.windowDays, err = strconv.Atoi(days)
+		if err != nil || res.windowDays < 1 || res.windowDays > activityday.MaxWindowDays {
+			return res, ErrInput
 		}
 		targets, err = s.repo.ResumeRanking(ctx, snapshot, s.config.Now(), rankingTTL)
 	}
 	if err != nil {
 		s.observe("popular", "", errorCode(err, "storage_unavailable"), start, 0, 0)
-		return out, err
+		return res, err
 	}
 	if offset > len(targets) {
-		return out, ErrInput
+		return res, ErrInput
 	}
-	for offset < len(targets) && len(out.Items) < p.Limit {
-		stop := min(len(targets), offset+p.Limit-len(out.Items))
+	for offset < len(targets) && len(res.items) < p.Limit {
+		stop := min(len(targets), offset+p.Limit-len(res.items))
 		chunk := targets[offset:stop]
 		docs, e := s.currentTargets(ctx, user, chunk, true)
 		if e != nil {
-			return out, e
+			return res, e
 		}
 		for _, target := range chunk {
 			d, ok := docs[target]
 			if ok && d.Visible && (p.SchoolID == "" || d.SchoolID == p.SchoolID) {
-				out.Items = append(out.Items, documentItem(d))
+				res.items = append(res.items, documentItem(d))
 			}
 		}
 		offset = stop
 	}
-	if offset < len(targets) {
+	res.targets = targets
+	res.snapshot = snapshot
+	res.offset = offset
+	return res, nil
+}
+
+func (s *Service) finalizePopularPage(ctx context.Context, user string, res resolvedPopularPage) (Page, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
+	defer cancel()
+	out := Page{Items: res.items, WindowDays: res.windowDays}
+	snapshot := res.snapshot
+	var err error
+	if res.offset < len(res.targets) {
 		if snapshot == "" {
-			snapshot, err = s.repo.SaveRanking(ctx, targets, s.config.Now(), rankingTTL)
+			snapshot, err = s.repo.SaveRanking(ctx, res.targets, s.config.Now(), rankingTTL)
 			if errors.Is(err, ErrRankingCapacity) {
-				s.observe("popular", "", "ranking_capacity", start, offset, 0)
+				s.observe("popular", "", "ranking_capacity", res.start, res.offset, 0)
 				return out, nil
 			}
 			if err != nil {
-				s.observe("popular", "", errorCode(err, "storage_unavailable"), start, offset, 0)
+				s.observe("popular", "", errorCode(err, "storage_unavailable"), res.start, res.offset, 0)
 				return Page{}, err
 			}
 		}
-		out.NextCursor, err = s.sealCursor(ctx, scope, user, snapshot+":"+strconv.Itoa(offset)+":"+strconv.Itoa(out.WindowDays))
+		out.NextCursor, err = s.sealCursor(ctx, res.scope, user, snapshot+":"+strconv.Itoa(res.offset)+":"+strconv.Itoa(out.WindowDays))
 	}
-	s.observe("popular", "", "ok", start, offset, 0)
+	s.observe("popular", "", "ok", res.start, res.offset, 0)
 	return out, err
+}
+
+func (s *Service) PopularWithParams(ctx context.Context, user string, p PopularParams) (Page, error) {
+	resolved, err := s.resolvePopularPage(ctx, user, p)
+	if err != nil {
+		return Page{Items: []Item{}, WindowDays: resolved.windowDays}, err
+	}
+	return s.finalizePopularPage(ctx, user, resolved)
 }
