@@ -94,7 +94,7 @@ func TestActivityNetFavoritesCrossDayCancellationAndConcurrentIdempotency(t *tes
 func TestActivityFavoriteWriteAndClosureRollbackWithOutbox(t *testing.T) {
 	x := setup(t)
 	ctx := context.Background()
-	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox ADD CONSTRAINT fail_activity CHECK(false) NOT VALID`); e != nil {
+	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox_events ADD CONSTRAINT fail_activity CHECK(false) NOT VALID`); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := x.s.Add(ctx, "owner", "add", f.Add{Kind: "teacher", TargetID: "teacher"}); e == nil {
@@ -104,13 +104,13 @@ func TestActivityFavoriteWriteAndClosureRollbackWithOutbox(t *testing.T) {
 	if e := x.db.QueryRow(`SELECT count(*) FROM favorites.items`).Scan(&n); e != nil || n != 0 {
 		t.Fatal(n, e)
 	}
-	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox DROP CONSTRAINT fail_activity`); e != nil {
+	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox_events DROP CONSTRAINT fail_activity`); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := x.s.Add(ctx, "owner", "add", f.Add{Kind: "teacher", TargetID: "teacher"}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox ADD CONSTRAINT fail_activity CHECK(false) NOT VALID`); e != nil {
+	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox_events ADD CONSTRAINT fail_activity CHECK(false) NOT VALID`); e != nil {
 		t.Fatal(e)
 	}
 	if e := x.repo.CloseOwner(ctx, "owner", "close"); e == nil {
@@ -119,7 +119,7 @@ func TestActivityFavoriteWriteAndClosureRollbackWithOutbox(t *testing.T) {
 	if e := x.db.QueryRow(`SELECT count(*) FROM favorites.items`).Scan(&n); e != nil || n != 1 {
 		t.Fatal("failed closure deleted item", n, e)
 	}
-	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox DROP CONSTRAINT fail_activity`); e != nil {
+	if _, e := x.db.Exec(`ALTER TABLE favorites.outbox_events DROP CONSTRAINT fail_activity`); e != nil {
 		t.Fatal(e)
 	}
 	if e := x.repo.CloseOwner(ctx, "owner", "close"); e != nil {

@@ -8,7 +8,10 @@ import (
 	s "github.com/StuHelper/stuhelper-services/search"
 	"github.com/StuHelper/stuhelper-services/search/httpapi"
 	"github.com/StuHelper/stuhelper-services/search/postgres"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,6 +83,29 @@ func doc(src, kind, id string) s.Document {
 func event(d s.Document, id string) s.Event {
 	return s.Event{SpecVersion: "1.0", ID: id, Source: d.Target.Source, Subject: d.Target.ID, Type: d.Target.Source + ".discovery.v1", Time: now, Data: d}
 }
+func reapplySearchMigration(ctx context.Context, pool *pgxpool.Pool) error {
+	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS search.goose_db_version, search.schema_migration_checksums`); err != nil {
+		return err
+	}
+	return postgres.Migrate(ctx, pool)
+}
+
+func openRolePool(t *testing.T, base *pgxpool.Pool, role string) *pgxpool.Pool {
+	t.Helper()
+	cfg := base.Config().Copy()
+	cfg.MaxConns = 1
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE "+role)
+		return err
+	}
+	p, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
 func setup(t *testing.T) (*s.Service, *postgres.Repository, *source, *sql.DB) {
 	t.Helper()
 	dsn := os.Getenv("STUHELPER_SEARCH_TEST_DSN")
@@ -100,15 +126,19 @@ func setup(t *testing.T) (*s.Service, *postgres.Repository, *source, *sql.DB) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { testDB.Close(); db.Exec("DROP DATABASE " + name + " WITH (FORCE)") })
-	if e = postgres.Migrate(context.Background(), testDB); e != nil {
+	testPool, e := pgxpool.New(context.Background(), dsn+" dbname="+name)
+	if e != nil {
 		t.Fatal(e)
 	}
-	if e = postgres.Migrate(context.Background(), testDB); e != nil {
+	t.Cleanup(func() { testPool.Close(); testDB.Close(); db.Exec("DROP DATABASE " + name + " WITH (FORCE)") })
+	if e = postgres.Migrate(context.Background(), testPool); e != nil {
+		t.Fatal(e)
+	}
+	if e = postgres.Migrate(context.Background(), testPool); e != nil {
 		t.Fatal(e)
 	}
 	f := &source{activities: map[string]s.ActivitySnapshot{}, disabled: map[string]bool{}, docs: map[s.Target]s.Document{}, denied: map[string]bool{}, votes: map[string][]s.Vote{}}
-	repo := &postgres.Repository{DB: testDB}
+	repo := &postgres.Repository{Pool: testPool}
 	svc, e := s.New(repo, f, s.Config{QueryTimeout: time.Second, HeatWindow: 7 * 24 * time.Hour, HeatWeights: [4]float64{1, 2, 3, 4}, MinimumHeatSamples: 1, Now: func() time.Time { return now }})
 	if e != nil {
 		t.Fatal(e)
@@ -207,24 +237,26 @@ func TestProjectionReplayRebuildAndIsolation(t *testing.T) {
 		}
 	})
 	// Dedicated single connection uses runtime role throughout checks and writes.
-	db.SetMaxOpenConns(1)
-	if _, e = db.Exec("SET ROLE " + runtimeRole); e != nil {
+	runtimePool := openRolePool(t, repo.Pool, runtimeRole)
+	runtimeRepo := &postgres.Repository{Pool: runtimePool}
+	runtimeSvc, e := s.New(runtimeRepo, f, s.Config{QueryTimeout: time.Second, HeatWindow: 7 * 24 * time.Hour, HeatWeights: [4]float64{1, 2, 3, 4}, MinimumHeatSamples: 1, Now: func() time.Time { return now }})
+	if e != nil {
 		t.Fatal(e)
 	}
-	if e = repo.CheckRuntime(ctx); e != nil {
+	if e = runtimeRepo.CheckRuntime(ctx); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = db.Exec("SELECT * FROM source_private.secret"); e == nil {
+	if _, e = runtimePool.Exec(ctx, "SELECT * FROM source_private.secret"); e == nil {
 		t.Fatal("cross-module access permitted")
 	}
-	if _, e = db.Exec("DELETE FROM search.inbox"); e == nil {
+	if _, e = runtimePool.Exec(ctx, "DELETE FROM search.inbox"); e == nil {
 		t.Fatal("inbox deletion permitted")
 	}
 	d.Revision++
-	if e = svc.Consume(ctx, event(d, "runtime-write")); e != nil {
+	if e = runtimeSvc.Consume(ctx, event(d, "runtime-write")); e != nil {
 		t.Fatal(e)
 	}
-	if e = svc.Rebuild(ctx); !errors.Is(e, s.ErrConflict) {
+	if e = runtimeSvc.Rebuild(ctx); !errors.Is(e, s.ErrConflict) {
 		t.Fatal("stale snapshot should abort", e)
 	}
 	if _, e = db.Exec("RESET ROLE"); e != nil {
@@ -338,7 +370,7 @@ func TestProjectionFailureRollback(t *testing.T) {
 
 // DS-07: Content types and their owning sources are enforced by both the service and the database.
 func TestContentDocumentKinds(t *testing.T) {
-	svc, _, f, db := setup(t)
+	svc, repo, f, db := setup(t)
 	for _, target := range []s.Target{{Source: "catalog", Kind: "course", ID: "course"}, {Source: "catalog", Kind: "teacher", ID: "teacher"}, {Source: "reviews", Kind: "review", ID: "review"}, {Source: "resources", Kind: "resource", ID: "resource"}} {
 		d := doc(target.Source, target.Kind, target.ID)
 		if target.Kind == "review" {
@@ -375,7 +407,7 @@ func TestContentDocumentKinds(t *testing.T) {
 	if err := db.QueryRow("SELECT count(*) FROM search.documents").Scan(&count); err != nil || count != 4 {
 		t.Fatal(count, err)
 	}
-	if err := postgres.Migrate(context.Background(), db); err != nil {
+	if err := postgres.Migrate(context.Background(), repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	var ready bool

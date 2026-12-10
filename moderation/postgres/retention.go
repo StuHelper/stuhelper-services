@@ -2,10 +2,11 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
 )
 
 var _ m.MaintenanceRepository = (*Repository)(nil)
@@ -18,63 +19,57 @@ func (r *Repository) CleanupRetention(ctx context.Context, now time.Time, batchL
 	if batchLimit < 1 || batchLimit > 500 {
 		return out, m.ErrInput
 	}
+	if r == nil || r.Pool == nil {
+		return out, m.ErrUnavailable
+	}
 	now = now.UTC()
-	tx, err := r.DB.BeginTx(ctx, nil)
+	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "SET LOCAL TIME ZONE 'UTC'"); err != nil {
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+	if err = q.SetLocalTimeZoneUTC(ctx); err != nil {
 		return out, safe(err)
 	}
 
-	res, err := tx.ExecContext(ctx, `DELETE FROM moderation.replays WHERE key IN (
-  SELECT key FROM moderation.replays WHERE until IS NOT NULL AND until <= $1::timestamptz ORDER BY until, key LIMIT $2 FOR UPDATE SKIP LOCKED
- )`, now, batchLimit)
-	if err != nil {
-		return m.CleanupResult{}, safe(err)
-	}
-	n, err := res.RowsAffected()
+	n, err := q.PruneExpiredReplays(ctx, db.PruneExpiredReplaysParams{Column1: now, Limit: int32(batchLimit)})
 	if err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
 	out.ReplaysDeleted = int(n)
 
-	res, err = tx.ExecContext(ctx, `DELETE FROM moderation.submission_limits WHERE owner_key IN (
-  SELECT owner_key FROM moderation.submission_limits WHERE started_at <= $1::timestamptz - interval '24 hours' ORDER BY started_at, owner_key LIMIT $2 FOR UPDATE SKIP LOCKED
- )`, now, batchLimit)
-	if err != nil {
-		return m.CleanupResult{}, safe(err)
-	}
-	n, err = res.RowsAffected()
+	n, err = q.PruneExpiredSubmissionLimits(ctx, db.PruneExpiredSubmissionLimitsParams{Column1: now, Limit: int32(batchLimit)})
 	if err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
 	out.LimitsDeleted = int(n)
 
-	res, err = tx.ExecContext(ctx, `DELETE FROM moderation.outbox WHERE id IN (
-  SELECT id FROM moderation.outbox WHERE sent_at IS NOT NULL AND sent_at <= $1::timestamptz - interval '90 days' ORDER BY sent_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
- )`, now, batchLimit)
-	if err != nil {
-		return m.CleanupResult{}, safe(err)
-	}
-	n, err = res.RowsAffected()
+	n, err = q.PruneExpiredOutbox(ctx, db.PruneExpiredOutboxParams{Column1: now, Column2: int32(batchLimit)})
 	if err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
 	out.OutboxDeleted = int(n)
 
-	if err = tx.QueryRowContext(ctx, `SELECT moderation.cleanup_task_audit(LEAST($1::timestamptz,current_timestamp) - interval '12 months', $2)`, now, batchLimit).Scan(&out.AuditDeleted); err != nil {
+	auditDel, err := q.CleanupTaskAudit(ctx, db.CleanupTaskAuditParams{Column1: now, Column2: int32(batchLimit)})
+	if err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
+	out.AuditDeleted = int(auditDel)
 
-	if err = tx.QueryRowContext(ctx, `SELECT moderation.cleanup_teacher_homepage_complaints(LEAST($1::timestamptz,current_timestamp) - interval '12 months', $2)`, now, batchLimit).Scan(&out.TeacherHomepageComplaintsDeleted); err != nil {
+	thDel, err := q.CleanupTeacherHomepageComplaints(ctx, db.CleanupTeacherHomepageComplaintsParams{Column1: now, Column2: int32(batchLimit)})
+	if err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT moderation.prune_resource_complaints($1)", batchLimit).Scan(&out.ResourceComplaintsDeleted); err != nil {
+	out.TeacherHomepageComplaintsDeleted = int(thDel)
+
+	rcDel, err := q.PruneResourceComplaints(ctx, int32(batchLimit))
+	if err != nil {
 		return out, safe(err)
 	}
-	if err = tx.Commit(); err != nil {
+	out.ResourceComplaintsDeleted = int(rcDel)
+
+	if err = tx.Commit(ctx); err != nil {
 		return m.CleanupResult{}, safe(err)
 	}
 	return out, nil
@@ -82,44 +77,47 @@ func (r *Repository) CleanupRetention(ctx context.Context, now time.Time, batchL
 
 func (r *Repository) HealthSnapshot(ctx context.Context, now time.Time) (m.HealthSnapshot, error) {
 	var out m.HealthSnapshot
+	if r == nil || r.Pool == nil {
+		return out, m.ErrUnavailable
+	}
 	now = now.UTC()
-	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := r.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return out, safe(err)
 	}
-	defer tx.Rollback()
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
 
-	var oldestDecided, oldestOutbox sql.NullTime
-	if err = tx.QueryRowContext(ctx, `SELECT
-  count(*) FILTER (WHERE state='decided' AND next_attempt <= $1 AND lease_until <= $1),
-  min(COALESCE((data->>'decided_at')::timestamptz, (data->>'created_at')::timestamptz)) FILTER (WHERE state='decided'),
-  count(*) FILTER (WHERE state='failed')
- FROM moderation.tasks`, now).Scan(&out.DecidedReadyCount, &oldestDecided, &out.FailedManualCount); err != nil {
+	tm, err := q.GetTaskHealthMetrics(ctx, now)
+	if err != nil {
 		return out, safe(err)
 	}
-	if oldestDecided.Valid {
-		at := oldestDecided.Time.UTC()
+	out.DecidedReadyCount = int(tm.DecidedReadyCount)
+	out.FailedManualCount = int(tm.FailedManualCount)
+	if tm.HasOldestDecided {
+		at := tm.OldestDecidedAt.UTC()
 		out.OldestDecidedAt = &at
 	}
 
-	if err = tx.QueryRowContext(ctx, `SELECT
-  count(*),
-  min((data->>'time')::timestamptz)
- FROM moderation.outbox WHERE sent_at IS NULL`).Scan(&out.OutboxPendingCount, &oldestOutbox); err != nil {
+	om, err := q.GetOutboxHealthMetrics(ctx)
+	if err != nil {
 		return out, safe(err)
 	}
-	if oldestOutbox.Valid {
-		at := oldestOutbox.Time.UTC()
+	out.OutboxPendingCount = int(om.PendingCount)
+	if om.HasOldestOutbox {
+		at := om.OldestOutboxAt.UTC()
 		out.OldestOutboxAt = &at
 	}
 
-	if err = tx.QueryRowContext(ctx, `SELECT
-  active_count, active_bytes, tombstone_count
- FROM moderation.feedback_stats WHERE singleton`).Scan(&out.FeedbackActiveCount, &out.FeedbackActiveBytes, &out.FeedbackTombstoneCount); err != nil {
+	fs, err := q.GetFeedbackStats(ctx)
+	if err != nil {
 		return out, safe(err)
 	}
+	out.FeedbackActiveCount = int(fs.ActiveCount)
+	out.FeedbackActiveBytes = fs.ActiveBytes
+	out.FeedbackTombstoneCount = int(fs.TombstoneCount)
 
-	if err = tx.Commit(); err != nil {
+	if err = tx.Commit(ctx); err != nil {
 		return out, safe(err)
 	}
 	return out, nil

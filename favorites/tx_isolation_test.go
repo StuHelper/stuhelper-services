@@ -2,7 +2,6 @@ package favorites_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"sync"
@@ -12,6 +11,7 @@ import (
 
 	f "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/StuHelper/stuhelper-services/favorites/postgres"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type blockingSource struct {
@@ -82,21 +82,24 @@ func TestAddReleasesDatabaseConnectionsDuringSlowResolveAndReadQueriesAvoidWrite
 
 	// Verify A-01: with a minimum 2-connection pool, two slow resource Resolve calls must not starve other DB operations.
 	var dbName, roleName string
-	if err := x.repo.DB.QueryRowContext(ctx, `SELECT current_database(), current_user`).Scan(&dbName, &roleName); err != nil {
+	if err := x.repo.Pool.QueryRow(ctx, `SELECT current_database(), current_user`).Scan(&dbName, &roleName); err != nil {
 		t.Fatal(err)
 	}
 	dsn := os.Getenv("STUHELPER_FAVORITES_TEST_DSN") + " dbname=" + dbName + " user=" + roleName
-	pooledDB, err := sql.Open("pgx", dsn)
+	poolCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poolCfg.MaxConns = 2
+	pooledDB, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pooledDB.Close()
-	pooledDB.SetMaxOpenConns(2)
-	pooledDB.SetMaxIdleConns(2)
 
 	slow := &blockingSource{entered: make(chan struct{}, 4), release: make(chan struct{})}
 	svc := &f.Service{
-		Repo:   &postgres.Repository{DB: pooledDB},
+		Repo:   &postgres.Repository{Pool: pooledDB},
 		Source: slow,
 		Now:    x.s.Now,
 	}

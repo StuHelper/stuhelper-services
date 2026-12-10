@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	n "github.com/StuHelper/stuhelper-services/notifications"
-	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 )
 
 func TestReportReceiptUsesRecipientRoleAndOpaqueTarget(t *testing.T) {
@@ -49,7 +48,7 @@ func TestReportReceiptUsesRecipientRoleAndOpaqueTarget(t *testing.T) {
 	if _, err := f.db.Exec(`UPDATE notifications.items SET target_kind='resource_removal_request' WHERE owner='alice'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, f.db); err != nil {
+	if err := f.reapplyMigration(ctx); err != nil {
 		t.Fatal(err)
 	}
 	page, err := f.s.ListFiltered(ctx, "alice", n.ListQuery{Limit: 1})

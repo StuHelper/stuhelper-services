@@ -242,7 +242,7 @@ func TestInputValidationFeedbackClockDownloadAuditAndCheckRuntime(t *testing.T) 
 
 	// 2. Feedback clock alignment in List, Download audit isolation, and feedback key validation.
 	blobs := &feedbackBlobs{values: map[string][]byte{}}
-	fbSvc := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: &feedbackAccess{}, Blobs: blobs, Now: func() time.Time { return now }}
+	fbSvc := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: &feedbackAccess{}, Blobs: blobs, Now: func() time.Time { return now }}
 	msg, err := fbSvc.Ingest(ctx, feedbackInput("clock-case"))
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func TestInputValidationFeedbackClockDownloadAuditAndCheckRuntime(t *testing.T) 
 		t.Fatalf("CheckRuntime failed on properly restricted runtime role: %v", err)
 	}
 	var runtimeRole string
-	if err = repo.DB.QueryRow(`SELECT current_user`).Scan(&runtimeRole); err != nil {
+	if err = repo.Pool.QueryRow(ctx, `SELECT current_user`).Scan(&runtimeRole); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = migration.Exec(`GRANT DELETE ON moderation.audit TO ` + runtimeRole); err != nil {

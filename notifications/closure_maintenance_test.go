@@ -13,7 +13,7 @@ import (
 func TestClosureMarkerExpiresFromDurableCompletion(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	repo := &postgres.Repository{DB: f.runtime}
+	repo := &postgres.Repository{Pool: f.runtimePool}
 	var expiredAt, activeAt time.Time
 	if err := f.db.QueryRow(`SELECT statement_timestamp() - interval '12 months 1 hour', statement_timestamp() - interval '12 months' + interval '1 hour'`).Scan(&expiredAt, &activeAt); err != nil {
 		t.Fatal(err)

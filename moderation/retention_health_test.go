@@ -80,10 +80,10 @@ func TestNonFeedbackRetentionBoundedCleanupAndAuditSnapshotSafety(t *testing.T) 
 	if err = repo.ConfirmOutbox(ctx, "old-audit-outbox"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = migration.Exec(`UPDATE moderation.outbox SET sent_at=$1 WHERE id='old-audit-outbox'`, now.Add(-91*24*time.Hour)); err != nil {
+	if _, err = migration.Exec(`UPDATE moderation.outbox_events SET sent_at=$1 WHERE payload->>'id'='old-audit-outbox'`, now.Add(-91*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = migration.Exec(`INSERT INTO moderation.outbox(id,data,delivered,sent_at) VALUES('recent-sent','{"subject":"policy/school/reply","data":{"revision":1}}'::jsonb,true,$1)`, now.Add(-10*24*time.Hour)); err != nil {
+	if _, err = migration.Exec(`INSERT INTO moderation.outbox_events(topic,aggregate_id,revision,payload,status,sent_at) VALUES('moderation.policy.v1','policy/school/reply',1,'{"id":"recent-sent","subject":"policy/school/reply","data":{"revision":1}}'::jsonb,'delivered',$1)`, now.Add(-10*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,7 +143,7 @@ func TestNonFeedbackRetentionBoundedCleanupAndAuditSnapshotSafety(t *testing.T) 
 	if err = migration.QueryRow(`SELECT count(*) FROM moderation.submission_limits`).Scan(&limitCount); err != nil || limitCount != 1 {
 		t.Fatalf("limits remaining=%d err=%v", limitCount, err)
 	}
-	if err = migration.QueryRow(`SELECT count(*), count(*) FILTER (WHERE sent_at IS NULL) FROM moderation.outbox`).Scan(&outboxTotal, &outboxPending); err != nil || outboxTotal != 2 || outboxPending != 1 {
+	if err = migration.QueryRow(`SELECT count(*), count(*) FILTER (WHERE status='pending') FROM moderation.outbox_events`).Scan(&outboxTotal, &outboxPending); err != nil || outboxTotal != 2 || outboxPending != 1 {
 		t.Fatalf("outbox total=%d pending=%d err=%v", outboxTotal, outboxPending, err)
 	}
 }
@@ -154,7 +154,7 @@ func TestModerationHealthSnapshotAndHTTPAuthorization(t *testing.T) {
 	c := &content{revision: 1, applied: map[string]bool{}}
 	s := &m.Service{Repo: repo, Content: c, Access: globalHealthAccess{}, Clock: func() time.Time { return now }}
 	fbSvc := &f.Service{
-		Repo:   &pg.FeedbackRepository{DB: repo.DB},
+		Repo:   &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: &feedbackAccess{},
 		Blobs:  &feedbackBlobs{values: map[string][]byte{}},
 		Now:    func() time.Time { return now },

@@ -11,7 +11,9 @@ import (
 
 	f "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/StuHelper/stuhelper-services/favorites/httpapi"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"github.com/StuHelper/stuhelper-services/favorites/sdk"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type dynamicSource struct {
@@ -49,8 +51,16 @@ func (d *dynamicSource) Resolve(ctx context.Context, owner, kind, id string) (f.
 func TestTypedErrorReasonsAndTitleSnapshotRefresh(t *testing.T) {
 	x := setup(t)
 	dyn := &dynamicSource{}
-	x.repo.DB.SetMaxOpenConns(1)
-	dyn.available = x.repo.DB.PingContext
+	cfg := x.repo.Pool.Config().Copy()
+	cfg.MaxConns = 1
+	singlePool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(singlePool.Close)
+	x.repo = &postgres.Repository{Pool: singlePool}
+	x.s.Repo = x.repo
+	dyn.available = singlePool.Ping
 	dyn.title.Store("高等数学A（旧版）")
 	x.s.Source = dyn
 	ctx := context.Background()

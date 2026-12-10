@@ -258,13 +258,13 @@ func TestTeacherHomepageComplaintRetention(t *testing.T) {
  VALUES ('held','Dispute','Review','Resolved',$1,$2)`, now.Add(24*time.Hour), now.Add(72*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.DB.Exec(`DELETE FROM moderation.tasks WHERE id='held'`); err == nil {
+	if _, err := repo.Pool.Exec(ctx, `DELETE FROM moderation.tasks WHERE id='held'`); err == nil {
 		t.Fatal("runtime can directly remove complaint evidence")
 	}
-	if _, err := repo.DB.Exec(`UPDATE moderation.teacher_homepage_complaint_holds SET ends_at=clock_timestamp()`); err == nil {
+	if _, err := repo.Pool.Exec(ctx, `UPDATE moderation.teacher_homepage_complaint_holds SET ends_at=clock_timestamp()`); err == nil {
 		t.Fatal("runtime can change a hold")
 	}
-	if err := repo.DB.QueryRow(`SELECT moderation.cleanup_teacher_homepage_complaints($1,$2)`, now, 500).Scan(new(int)); err == nil {
+	if err := repo.Pool.QueryRow(ctx, `SELECT moderation.cleanup_teacher_homepage_complaints($1,$2)`, now, 500).Scan(new(int)); err == nil {
 		t.Fatal("future cutoff bypasses calendar retention")
 	}
 	if number, err := s.CleanupRetention(ctx, 1); err != nil || number.TeacherHomepageComplaintsDeleted != 1 {

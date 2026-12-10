@@ -2,7 +2,6 @@ package favorites_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	f "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/StuHelper/stuhelper-services/favorites/postgres"
@@ -21,10 +20,11 @@ func TestReplayExpiryAndBoundedRetention(t *testing.T) {
 	if _, err := x.db.Exec("ALTER TABLE favorites.requests DROP COLUMN IF EXISTS created_at"); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := postgres.Migrate(ctx, x.db); err != nil {
-			t.Fatal(err)
-		}
+	if err := x.reapplyMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.Migrate(ctx, x.adminPool); err != nil {
+		t.Fatal(err)
 	}
 	replayed, err := x.s.CreateFolder(ctx, "sample", "key", "old")
 	if err != nil || replayed.ID != first.ID {
@@ -46,8 +46,8 @@ func TestReplayExpiryAndBoundedRetention(t *testing.T) {
 	}
 	exec(`INSERT INTO favorites.requests(owner_key,key,digest,result,created_at)
  SELECT 'expired',i::text,'digest','{}',now()-interval '25 hours' FROM generate_series(1,3) i;
- INSERT INTO favorites.outbox(id,data,sent_at) SELECT 'old'||i,'{}',now()-interval '91 days' FROM generate_series(1,3) i;
- INSERT INTO favorites.outbox(id,data,sent_at) VALUES('pending','{}',NULL),('recent','{}',now());
+ INSERT INTO favorites.outbox_events(topic,aggregate_id,revision,payload,status,sent_at) SELECT 'test','old'||i,1,jsonb_build_object('id','old'||i),'delivered',now()-interval '91 days' FROM generate_series(1,3) i;
+ INSERT INTO favorites.outbox_events(topic,aggregate_id,revision,payload,status,sent_at) VALUES('test','pending',1,'{"id":"pending"}'::jsonb,'pending',NULL),('test','recent',1,'{"id":"recent"}'::jsonb,'delivered',now());
  INSERT INTO favorites.events(owner_key,kind,operation,created_at) SELECT 'expired','test',i::text,now()-interval '13 months' FROM generate_series(1,3) i`)
 	var database string
 	if err := x.db.QueryRow("SELECT current_database()").Scan(&database); err != nil {
@@ -60,13 +60,9 @@ func TestReplayExpiryAndBoundedRetention(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	exec("GRANT USAGE ON SCHEMA favorites TO " + role + "; GRANT SELECT,DELETE ON favorites.events,favorites.requests,favorites.outbox TO " + role)
-	db, err := sql.Open("pgx", os.Getenv("STUHELPER_FAVORITES_TEST_DSN")+" dbname="+database+" user="+role)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	cleaner := &postgres.Repository{DB: db}
+	exec("GRANT USAGE ON SCHEMA favorites TO " + role + "; GRANT SELECT,DELETE ON favorites.events,favorites.requests TO " + role + "; GRANT EXECUTE ON FUNCTION favorites.prune_delivered_outbox(timestamptz, integer) TO " + role)
+	cleanerPool := openPoolDSN(t, os.Getenv("STUHELPER_FAVORITES_TEST_DSN")+" dbname="+database+" user="+role)
+	cleaner := &postgres.Repository{Pool: cleanerPool}
 
 	for _, limit := range []int{0, 1001} {
 		if _, err := cleaner.PruneExpired(ctx, limit); !errors.Is(err, f.ErrInput) {
@@ -88,8 +84,8 @@ func TestReplayExpiryAndBoundedRetention(t *testing.T) {
 		n   int
 	}{
 		{"SELECT count(*) FROM favorites.requests", 1}, {"SELECT count(*) FROM favorites.events", 2},
-		{"SELECT count(*) FROM favorites.outbox WHERE id IN ('pending','recent')", 2},
-		{"SELECT count(*) FROM favorites.outbox", 2}, {"SELECT count(*) FROM favorites.folders WHERE NOT is_default", 2},
+		{"SELECT count(*) FROM favorites.outbox_events WHERE payload->>'id' IN ('pending','recent')", 2},
+		{"SELECT count(*) FROM favorites.outbox_events", 2}, {"SELECT count(*) FROM favorites.folders WHERE NOT is_default", 2},
 	} {
 		var n int
 		if err := x.db.QueryRow(q.sql).Scan(&n); err != nil || n != q.n {

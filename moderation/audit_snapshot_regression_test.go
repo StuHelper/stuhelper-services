@@ -37,7 +37,7 @@ func TestEmptyFeedbackCleanupDoesNotInvalidateAuditSnapshot(t *testing.T) {
 
 	// Run scheduled feedback Cleanup when 0 feedback audit rows are expired.
 	fbSvc := &f.Service{
-		Repo:   &pg.FeedbackRepository{DB: repo.DB},
+		Repo:   &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: &feedbackAccess{},
 		Blobs:  &feedbackBlobs{values: map[string][]byte{}},
 		Now:    func() time.Time { return at },

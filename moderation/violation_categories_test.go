@@ -14,7 +14,6 @@ import (
 
 	m "github.com/StuHelper/stuhelper-services/moderation"
 	"github.com/StuHelper/stuhelper-services/moderation/httpapi"
-	"github.com/StuHelper/stuhelper-services/moderation/postgres"
 	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
@@ -98,7 +97,7 @@ func TestFixedCategoriesAndRequiredOtherReason(t *testing.T) {
 func TestFixedCategoryMigrationPreservesComplaintAndQueue(t *testing.T) {
 	repo, migration := database(t)
 	ctx := context.Background()
-	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO moderation.schema_migrations(name) VALUES ('runtime_write')`); err == nil {
+	if _, err := repo.Pool.Exec(ctx, `INSERT INTO moderation.schema_migrations(name) VALUES ('runtime_write')`); err == nil {
 		t.Fatal("runtime role can write migration history")
 	}
 	// The fixture installs the latest schema. Remove the migration record before
@@ -158,9 +157,7 @@ func TestFixedCategoryMigrationPreservesComplaintAndQueue(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migration.ExecContext(ctx, postgres.Schema); err != nil {
-		t.Fatal(err)
-	}
+	reapplyModerationMigrations(t, migration)
 
 	currentObject := m.Object{ID: "resource:current", Kind: "resource", SchoolID: "school", Owner: "author", Revision: 1, Visible: true}
 	s.Content = complaintTarget{object: currentObject}
@@ -170,9 +167,7 @@ func TestFixedCategoryMigrationPreservesComplaintAndQueue(t *testing.T) {
 	if err != nil || current.Submission.Category != "" {
 		t.Fatalf("new generic report should start uncategorized: %+v, %v", current, err)
 	}
-	if _, err := migration.ExecContext(ctx, postgres.Schema); err != nil {
-		t.Fatal(err)
-	}
+	reapplyModerationMigrations(t, migration)
 	task, err := s.Get(ctx, reporter, current.ID)
 	if err != nil || task.Submission.Category != "" {
 		t.Fatalf("rerunning migration changed the new report: %+v, %v", task, err)

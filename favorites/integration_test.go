@@ -9,6 +9,7 @@ import (
 	"github.com/StuHelper/stuhelper-services/favorites/httpapi"
 	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"github.com/StuHelper/stuhelper-services/favorites/postgres/testdb"
+	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"net/http"
 	"net/http/httptest"
@@ -46,10 +47,28 @@ func (s *source) Resolve(ctx context.Context, owner, kind, id string) (f.Resolve
 }
 
 type fixture struct {
-	s      *f.Service
-	source *source
-	db     *sql.DB
-	repo   *postgres.Repository
+	s         *f.Service
+	source    *source
+	db        *sql.DB
+	adminPool *pgxpool.Pool
+	repo      *postgres.Repository
+}
+
+func (x fixture) reapplyMigrations(ctx context.Context) error {
+	if _, err := x.adminPool.Exec(ctx, `DROP TABLE IF EXISTS favorites.goose_db_version, favorites.schema_migration_checksums`); err != nil {
+		return err
+	}
+	return postgres.Migrate(ctx, x.adminPool)
+}
+
+func openPoolDSN(t *testing.T, dsn string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 func setup(t *testing.T) fixture {
@@ -70,39 +89,44 @@ func setup(t *testing.T) fixture {
 	if e != nil {
 		t.Fatal(e)
 	}
+	adminPool, e := pgxpool.New(context.Background(), dsn+" dbname="+name)
+	if e != nil {
+		t.Fatal(e)
+	}
 	role := name + "_runtime"
 	t.Cleanup(func() {
+		adminPool.Close()
 		owner.Close()
 		admin.Exec(`DROP DATABASE ` + name + ` WITH(FORCE)`)
 		admin.Exec(`DROP ROLE ` + role)
 		admin.Close()
 	})
 	for range 2 {
-		if e = postgres.Migrate(context.Background(), owner); e != nil {
+		if e = postgres.Migrate(context.Background(), adminPool); e != nil {
 			t.Fatal(e)
 		}
 	}
 	if _, e = owner.Exec(`CREATE ROLE ` + role + ` LOGIN;REVOKE ALL ON SCHEMA public FROM PUBLIC;` + testdb.RuntimeGrants(role) + `;CREATE SCHEMA foreign_data;CREATE TABLE foreign_data.secret(value text);`); e != nil {
 		t.Fatal(e)
 	}
-	runtime, e := sql.Open("pgx", dsn+" dbname="+name+" user="+role)
+	runtimePool, e := pgxpool.New(context.Background(), dsn+" dbname="+name+" user="+role)
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { runtime.Close() })
-	repo := &postgres.Repository{DB: runtime}
+	t.Cleanup(runtimePool.Close)
+	repo := &postgres.Repository{Pool: runtimePool}
 	if e = repo.CheckRuntime(context.Background()); e != nil {
 		t.Fatal(e)
 	}
-	if e = (&postgres.Repository{DB: owner}).CheckRuntime(context.Background()); e == nil {
+	if e = (&postgres.Repository{Pool: adminPool}).CheckRuntime(context.Background()); e == nil {
 		t.Fatal("migration identity accepted")
 	}
-	if _, e = runtime.Exec(`SELECT * FROM foreign_data.secret`); e == nil {
+	if _, e = runtimePool.Exec(context.Background(), `SELECT * FROM foreign_data.secret`); e == nil {
 		t.Fatal("foreign schema readable")
 	}
 	src := &source{}
 	s := &f.Service{Repo: repo, Source: src, Now: func() time.Time { return time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC) }}
-	return fixture{s, src, owner, repo}
+	return fixture{s: s, source: src, db: owner, adminPool: adminPool, repo: repo}
 }
 func TestFavoritesOwnershipFoldersAdmissionAndConcurrentReplay(t *testing.T) {
 	x := setup(t)

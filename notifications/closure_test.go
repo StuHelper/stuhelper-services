@@ -183,7 +183,7 @@ func TestAccountClosureDeletesPersonalDataBlocksResurrectionAndEnforcesHTTP(t *t
 func TestInboxDetailRetentionCleanupAndLegacyUpgrade(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	repo := &postgres.Repository{DB: f.runtime}
+	repo := &postgres.Repository{Pool: f.runtimePool}
 
 	ev1 := delivery("old-1", "business")
 	ev2 := delivery("old-2", "business")
@@ -252,7 +252,7 @@ func TestInboxDetailRetentionCleanupAndLegacyUpgrade(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = postgres.Migrate(ctx, f.db); e != nil {
+	if e = f.reapplyMigration(ctx); e != nil {
 		t.Fatal("in-place upgrade failed", e)
 	}
 	if _, e = f.db.Exec(`INSERT INTO notifications.inbox(source,event_id,subject,revision,fingerprint,result) VALUES('reviews','bad','object/bad',1,'hash','{}')`); e == nil {

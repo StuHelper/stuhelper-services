@@ -5,7 +5,7 @@ import (
 	f "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/StuHelper/stuhelper-services/favorites/postgres"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -25,7 +25,7 @@ func TestClosureUsesServiceClockAndOrderedActivityIDs(t *testing.T) {
 	if err := x.s.CloseOwner(ctx, "owner", "11111111-1111-4111-8111-111111111111"); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := x.db.Query(`SELECT data->>'subject', (data->>'time')::timestamptz FROM favorites.outbox ORDER BY seq OFFSET 2`)
+	rows, err := x.db.Query(`SELECT payload->>'subject', (payload->>'time')::timestamptz FROM favorites.outbox_events ORDER BY seq OFFSET 2`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,18 +75,21 @@ func TestClosureBatchesDatabaseRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := pgx.ParseConfig(os.Getenv("STUHELPER_FAVORITES_TEST_DSN"))
+	cfg, err := pgxpool.ParseConfig(os.Getenv("STUHELPER_FAVORITES_TEST_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := x.repo.DB.QueryRow("SELECT current_database(),current_user").Scan(&cfg.Database, &cfg.User); err != nil {
+	if err := x.repo.Pool.QueryRow(ctx, "SELECT current_database(),current_user").Scan(&cfg.ConnConfig.Database, &cfg.ConnConfig.User); err != nil {
 		t.Fatal(err)
 	}
 	count := new(statementCounter)
-	cfg.Tracer = count
-	db := stdlib.OpenDB(*cfg)
-	defer db.Close()
-	svc := f.Service{Repo: &postgres.Repository{DB: db}, Now: x.s.Now}
+	cfg.ConnConfig.Tracer = count
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	svc := f.Service{Repo: &postgres.Repository{Pool: pool}, Now: x.s.Now}
 	if err := svc.CloseOwner(ctx, "batch", "22222222-2222-4222-8222-222222222222"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +98,7 @@ func TestClosureBatchesDatabaseRoundTrips(t *testing.T) {
 	} else {
 		t.Logf("300 items took %d statements", n)
 	}
-	rows, err := x.db.Query("SELECT data->>'subject' FROM favorites.outbox ORDER BY seq")
+	rows, err := x.db.Query("SELECT payload->>'subject' FROM favorites.outbox_events ORDER BY seq")
 	if err != nil {
 		t.Fatal(err)
 	}

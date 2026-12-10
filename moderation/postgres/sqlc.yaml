@@ -1,0 +1,26 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    queries: "queries"
+    schema: "migrations"
+    gen:
+      go:
+        package: "db"
+        out: "internal/db"
+        sql_package: "pgx/v5"
+        emit_empty_slices: true
+        emit_interface: false
+        emit_exact_table_names: false
+        overrides:
+          - db_type: "timestamptz"
+            go_type: "time.Time"
+            nullable: false
+          - db_type: "timestamptz"
+            go_type: "github.com/jackc/pgx/v5/pgtype.Timestamptz"
+            nullable: true
+          - db_type: "uuid"
+            go_type: "string"
+            nullable: false
+          - db_type: "uuid"
+            go_type: "github.com/jackc/pgx/v5/pgtype.Text"
+            nullable: true

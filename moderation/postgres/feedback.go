@@ -2,21 +2,27 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
-	"github.com/google/uuid"
-	"strings"
 	"time"
+
+	sq "github.com/Masterminds/squirrel"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres/internal/db"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type FeedbackRepository struct{ DB *sql.DB }
+type FeedbackRepository struct{ Pool *pgxpool.Pool }
+
 type feedbackTx struct {
 	ctx context.Context
-	tx  *sql.Tx
+	tx  pgx.Tx
+	q   *db.Queries
 }
+
 type storedFeedback struct {
 	Message   f.Message         `json:"message"`
 	Dedupe    string            `json:"dedupe"`
@@ -30,7 +36,7 @@ func feedbackError(e error) error {
 	if e == nil {
 		return nil
 	}
-	if errors.Is(e, sql.ErrNoRows) {
+	if errors.Is(e, pgx.ErrNoRows) {
 		return f.ErrNotFound
 	}
 	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
@@ -38,30 +44,36 @@ func feedbackError(e error) error {
 	}
 	return f.ErrUnavailable
 }
+
 func (r *FeedbackRepository) Transaction(ctx context.Context, run func(f.Tx) error) error {
-	tx, e := r.DB.BeginTx(ctx, nil)
+	if r == nil || r.Pool == nil {
+		return f.ErrUnavailable
+	}
+	tx, e := r.Pool.Begin(ctx)
 	if e != nil {
 		return feedbackError(e)
 	}
-	defer tx.Rollback()
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
 	// Calendar retention must match the UTC timestamps used by the service,
 	// independently of the deployment database/session timezone.
-	if _, e = tx.ExecContext(ctx, "SET LOCAL TIME ZONE 'UTC'"); e != nil {
+	if e = q.SetLocalTimeZoneUTC(ctx); e != nil {
 		return feedbackError(e)
 	}
-	if e = run(&feedbackTx{ctx, tx}); e != nil {
+	if e = run(&feedbackTx{ctx: ctx, tx: tx, q: q}); e != nil {
 		return e
 	}
-	return feedbackError(tx.Commit())
+	return feedbackError(tx.Commit(ctx))
 }
+
 func (t *feedbackTx) Lock() error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended('moderation:feedback:intake',0))`)
-	return feedbackError(e)
+	return feedbackError(t.q.AcquireAdvisoryXactLock(t.ctx, "moderation:feedback:intake"))
 }
+
 func (t *feedbackTx) LockCase(id string) error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "moderation:feedback:case:"+id)
-	return feedbackError(e)
+	return feedbackError(t.q.AcquireAdvisoryXactLock(t.ctx, "moderation:feedback:case:"+id))
 }
+
 func decodeFeedback(b []byte) (f.Message, error) {
 	var v storedFeedback
 	if json.Unmarshal(b, &v) != nil {
@@ -76,31 +88,34 @@ func decodeFeedback(b []byte) (f.Message, error) {
 	}
 	return v.Message, nil
 }
-func (t *feedbackTx) one(q string, args ...any) (f.Message, error) {
-	var b []byte
-	e := t.tx.QueryRowContext(t.ctx, q, args...).Scan(&b)
+
+func (t *feedbackTx) Get(id string) (f.Message, error) {
+	b, e := t.q.GetFeedback(t.ctx, id)
 	if e != nil {
 		return f.Message{}, feedbackError(e)
 	}
 	return decodeFeedback(b)
 }
-func (t *feedbackTx) Get(id string) (f.Message, error) {
-	return t.one(`SELECT data FROM moderation.feedback WHERE id=$1`, id)
-}
+
 func (t *feedbackTx) Find(key string) (f.Message, error) {
-	v, e := t.one(`SELECT data FROM moderation.feedback WHERE dedupe=$1`, key)
-	if !errors.Is(e, f.ErrNotFound) {
-		return v, e
+	b, e := t.q.FindFeedbackByDedupe(t.ctx, key)
+	if e == nil {
+		return decodeFeedback(b)
 	}
-	var id string
-	e = t.tx.QueryRowContext(t.ctx, `SELECT id FROM moderation.feedback_tombstones WHERE dedupe=$1`, key).Scan(&id)
+	if !errors.Is(e, pgx.ErrNoRows) {
+		return f.Message{}, feedbackError(e)
+	}
+	id, e := t.q.FindFeedbackTombstoneByDedupe(t.ctx, key)
 	return f.Message{ID: id, Ready: true}, feedbackError(e)
 }
+
 func (t *feedbackTx) Save(v f.Message) error {
 	v.ReceivedAt = v.ReceivedAt.UTC().Truncate(time.Microsecond)
+	var closedAt pgtype.Timestamptz
 	if v.ClosedAt != nil {
 		closed := v.ClosedAt.UTC().Truncate(time.Microsecond)
 		v.ClosedAt = &closed
+		closedAt = pgtype.Timestamptz{Time: closed, Valid: true}
 	}
 	objects := map[string]string{}
 	for _, a := range v.Attachments {
@@ -110,52 +125,41 @@ func (t *feedbackTx) Save(v f.Message) error {
 	if e != nil {
 		return f.ErrInvalid
 	}
-	_, e = t.tx.ExecContext(t.ctx, `INSERT INTO moderation.feedback(id,dedupe,sender,state,assignee,suspicious,ready,received_at,closed_at,bytes,data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO UPDATE SET state=excluded.state,assignee=excluded.assignee,suspicious=excluded.suspicious,ready=excluded.ready,closed_at=excluded.closed_at,data=excluded.data`, v.ID, v.Dedupe, v.Sender, v.State, v.Assignee, v.Suspicious, v.Ready, v.ReceivedAt, v.ClosedAt, v.Bytes, string(b))
-	return feedbackError(e)
+	return feedbackError(t.q.UpsertFeedback(t.ctx, db.UpsertFeedbackParams{
+		ID:         v.ID,
+		Dedupe:     v.Dedupe,
+		Sender:     v.Sender,
+		State:      v.State,
+		Assignee:   v.Assignee,
+		Suspicious: v.Suspicious,
+		Ready:      v.Ready,
+		ReceivedAt: v.ReceivedAt,
+		ClosedAt:   closedAt,
+		Bytes:      v.Bytes,
+		Data:       b,
+	}))
 }
-func (t *feedbackTx) many(q string, args ...any) ([]f.Message, error) {
-	rows, e := t.tx.QueryContext(t.ctx, q, args...)
-	if e != nil {
-		return nil, feedbackError(e)
-	}
-	defer rows.Close()
-	out := []f.Message{}
-	for rows.Next() {
-		var b []byte
-		if rows.Scan(&b) != nil {
-			return nil, f.ErrUnavailable
-		}
-		v, e := decodeFeedback(b)
-		if e != nil {
-			return nil, e
-		}
-		out = append(out, v)
-	}
-	return out, feedbackError(rows.Err())
-}
-func buildFeedbackListQuery(filter f.Filter, hasCursor bool, cursorTime time.Time, cursorID string, limit int, now time.Time) (string, []any) {
-	args := []any{}
-	add := func(v any) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args))
-	}
-	conds := []string{"ready", "(closed_at IS NULL OR closed_at+interval '12 months'>" + add(now) + ")"}
+
+func buildFeedbackListQuery(filter f.Filter, hasCursor bool, cursorTime time.Time, cursorID string, limit int, now time.Time) (string, []any, error) {
+	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
+	qb := psql.Select("data").
+		From("moderation.feedback").
+		Where("ready").
+		Where("(closed_at IS NULL OR closed_at + interval '12 months' > ?)", now)
 	if filter.Assignee != nil {
-		conds = append(conds, "assignee="+add(*filter.Assignee))
+		qb = qb.Where(sq.Eq{"assignee": *filter.Assignee})
 	}
 	if filter.Suspicious != nil {
-		conds = append(conds, "suspicious="+add(*filter.Suspicious))
+		qb = qb.Where(sq.Eq{"suspicious": *filter.Suspicious})
 	}
 	if filter.State != "" {
-		conds = append(conds, "state="+add(filter.State))
+		qb = qb.Where(sq.Eq{"state": filter.State})
 	}
 	if hasCursor {
-		ctArg := add(cursorTime)
-		idArg := add(cursorID)
-		conds = append(conds, fmt.Sprintf(`(received_at<=%s AND (received_at,id COLLATE "C")<(%s,%s))`, ctArg, ctArg, idArg))
+		qb = qb.Where(`(received_at <= ? AND (received_at, id COLLATE "C") < (?, ?))`, cursorTime, cursorTime, cursorID)
 	}
-	limitArg := add(limit)
-	return fmt.Sprintf(`SELECT data FROM moderation.feedback WHERE %s ORDER BY received_at DESC,id COLLATE "C" DESC LIMIT %s`, strings.Join(conds, " AND "), limitArg), args
+	qb = qb.OrderBy(`received_at DESC`, `id COLLATE "C" DESC`).Limit(uint64(limit))
+	return qb.ToSql()
 }
 
 func (t *feedbackTx) List(v f.Filter) ([]f.Message, error) {
@@ -167,73 +171,132 @@ func (t *feedbackTx) List(v f.Filter) ([]f.Message, error) {
 	if v.CursorAt != nil {
 		cursorTime = *v.CursorAt
 	}
-	q, args := buildFeedbackListQuery(v, v.CursorAt != nil, cursorTime, v.CursorID, v.Limit+1, now)
-	return t.many(q, args...)
-}
-func (t *feedbackTx) Usage(sender string, since time.Time) (int, int64, int, error) {
-	var count, rate int
-	var bytes int64
-	e := t.tx.QueryRowContext(t.ctx, `SELECT CASE WHEN tombstone_count>=1000000 THEN 100000 ELSE active_count END,active_bytes FROM moderation.feedback_stats WHERE singleton`).Scan(&count, &bytes)
-	if e != nil {
-		return 0, 0, 0, feedbackError(e)
+	q, args, err := buildFeedbackListQuery(v, v.CursorAt != nil, cursorTime, v.CursorID, v.Limit+1, now)
+	if err != nil {
+		return nil, f.ErrInvalid
 	}
-	e = t.tx.QueryRowContext(t.ctx, `SELECT count(*) FROM moderation.feedback WHERE sender=$1 AND received_at>=$2`, sender, since).Scan(&rate)
-	return count, bytes, rate, feedbackError(e)
-}
-func (t *feedbackTx) Audit(actor, action, id string, now time.Time) error {
-	data, _ := json.Marshal(map[string]any{"actor": actor, "action": "feedback." + action, "target": id, "time": now})
-	_, e := t.tx.ExecContext(t.ctx, `INSERT INTO moderation.audit(id,time,data,actor,target,action,school,result) VALUES($1,$2,$3,$4,$5,$6,'*','success')`, uuid.NewString(), now, string(data), actor, id, "feedback."+action)
-	return feedbackError(e)
-}
-func (t *feedbackTx) Replay(key, hash string) ([]byte, error) {
-	var b []byte
-	var h string
-	e := t.tx.QueryRowContext(t.ctx, `SELECT hash,data FROM moderation.feedback_receipts WHERE key=$1`, key).Scan(&h, &b)
+	rows, e := t.tx.Query(t.ctx, q, args...)
 	if e != nil {
 		return nil, feedbackError(e)
 	}
-	if h != hash {
+	defer rows.Close()
+	out := []f.Message{}
+	for rows.Next() {
+		var b []byte
+		if rows.Scan(&b) != nil {
+			return nil, f.ErrUnavailable
+		}
+		item, e := decodeFeedback(b)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, item)
+	}
+	return out, feedbackError(rows.Err())
+}
+
+func (t *feedbackTx) Usage(sender string, since time.Time) (int, int64, int, error) {
+	counts, e := t.q.GetFeedbackUsageCounts(t.ctx)
+	if e != nil {
+		return 0, 0, 0, feedbackError(e)
+	}
+	rate, e := t.q.CountFeedbackBySenderSince(t.ctx, db.CountFeedbackBySenderSinceParams{
+		Sender:  sender,
+		Column2: since,
+	})
+	return int(counts.EffectiveCount), counts.ActiveBytes, int(rate), feedbackError(e)
+}
+
+func (t *feedbackTx) Audit(actor, action, id string, now time.Time) error {
+	data, _ := json.Marshal(map[string]any{"actor": actor, "action": "feedback." + action, "target": id, "time": now})
+	return feedbackError(t.q.InsertFeedbackAudit(t.ctx, db.InsertFeedbackAuditParams{
+		ID:     uuid.NewString(),
+		Time:   now,
+		Data:   data,
+		Actor:  actor,
+		Target: id,
+		Action: "feedback." + action,
+	}))
+}
+
+func (t *feedbackTx) Replay(key, hash string) ([]byte, error) {
+	row, e := t.q.GetFeedbackReceipt(t.ctx, key)
+	if e != nil {
+		return nil, feedbackError(e)
+	}
+	if row.Hash != hash {
 		return nil, f.ErrConflict
 	}
-	return b, nil
+	return row.Data, nil
 }
+
 func (t *feedbackTx) Receipt(key, hash, target string, b []byte, now time.Time) error {
-	_, e := t.tx.ExecContext(t.ctx, `INSERT INTO moderation.feedback_receipts(key,hash,target,data,created_at) VALUES($1,$2,$3,$4,$5)`, key, hash, target, string(b), now)
-	return feedbackError(e)
+	return feedbackError(t.q.InsertFeedbackReceipt(t.ctx, db.InsertFeedbackReceiptParams{
+		Key:       key,
+		Hash:      hash,
+		Target:    target,
+		Data:      b,
+		CreatedAt: now,
+	}))
 }
+
 func (t *feedbackTx) Expired(now time.Time, limit int) ([]f.Message, error) {
-	return t.many(`SELECT data FROM moderation.feedback WHERE closed_at+interval '12 months'<=$1 ORDER BY closed_at,id LIMIT $2`, now, limit)
-}
-func (t *feedbackTx) Delete(id string) error {
-	_, e := t.tx.ExecContext(t.ctx, `INSERT INTO moderation.feedback_tombstones(id,dedupe) SELECT id,dedupe FROM moderation.feedback WHERE id=$1 ON CONFLICT DO NOTHING`, id)
+	rows, e := t.q.ListExpiredFeedback(t.ctx, db.ListExpiredFeedbackParams{
+		Column1: now,
+		Limit:   int32(limit),
+	})
 	if e != nil {
+		return nil, feedbackError(e)
+	}
+	out := make([]f.Message, 0, len(rows))
+	for _, b := range rows {
+		item, e := decodeFeedback(b)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (t *feedbackTx) Delete(id string) error {
+	if e := t.q.InsertFeedbackTombstoneFromActive(t.ctx, id); e != nil {
 		return feedbackError(e)
 	}
-	_, e = t.tx.ExecContext(t.ctx, `DELETE FROM moderation.feedback WHERE id=$1`, id)
-	return feedbackError(e)
+	return feedbackError(t.q.DeleteFeedback(t.ctx, id))
 }
+
 func (t *feedbackTx) Prune(now time.Time, limit int) error {
 	// Reply receipts retain idempotence for the whole case lifetime without keeping
 	// a second copy of personal content beyond the retention deadline.
-	_, e := t.tx.ExecContext(t.ctx, `DELETE FROM moderation.feedback_receipts WHERE key IN (SELECT key FROM moderation.feedback_receipts WHERE created_at<$1::timestamptz-interval '12 months' ORDER BY created_at LIMIT $2)`, now, limit)
-	if e != nil {
+	if e := t.q.PruneExpiredFeedbackReceipts(t.ctx, db.PruneExpiredFeedbackReceiptsParams{
+		Column1: now,
+		Limit:   int32(limit),
+	}); e != nil {
 		return feedbackError(e)
 	}
-	_, e = t.tx.ExecContext(t.ctx, `SELECT moderation.cleanup_feedback_audit()`)
-	return feedbackError(e)
+	return feedbackError(t.q.CleanupFeedbackAudit(t.ctx))
 }
 
 // Cursor belongs to the mailbox consumer, not to request authorization.
 func (r *FeedbackRepository) Cursor(ctx context.Context, mailbox string, validity uint32) (uint32, error) {
-	var stored uint32
-	var uid uint32
-	e := r.DB.QueryRowContext(ctx, `SELECT validity,uid FROM moderation.feedback_cursors WHERE mailbox=$1`, mailbox).Scan(&stored, &uid)
-	if errors.Is(e, sql.ErrNoRows) || e == nil && stored != validity {
+	if r == nil || r.Pool == nil {
+		return 0, f.ErrUnavailable
+	}
+	row, e := db.New(r.Pool).GetFeedbackCursor(ctx, mailbox)
+	if errors.Is(e, pgx.ErrNoRows) || (e == nil && uint32(row.Validity) != validity) {
 		return 0, nil
 	}
-	return uid, feedbackError(e)
+	return uint32(row.Uid), feedbackError(e)
 }
+
 func (r *FeedbackRepository) Advance(ctx context.Context, mailbox string, validity, uid uint32) error {
-	_, e := r.DB.ExecContext(ctx, `INSERT INTO moderation.feedback_cursors(mailbox,validity,uid) VALUES($1,$2,$3) ON CONFLICT(mailbox) DO UPDATE SET validity=excluded.validity,uid=CASE WHEN feedback_cursors.validity=excluded.validity THEN greatest(feedback_cursors.uid,excluded.uid) ELSE excluded.uid END`, mailbox, validity, uid)
-	return feedbackError(e)
+	if r == nil || r.Pool == nil {
+		return f.ErrUnavailable
+	}
+	return feedbackError(db.New(r.Pool).AdvanceFeedbackCursor(ctx, db.AdvanceFeedbackCursorParams{
+		Mailbox:  mailbox,
+		Validity: int64(validity),
+		Uid:      int64(uid),
+	}))
 }

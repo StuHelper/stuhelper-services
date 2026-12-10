@@ -2,10 +2,11 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	m "github.com/StuHelper/stuhelper-services/favorites"
 	"time"
+
+	m "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres/internal/db"
 )
 
 var (
@@ -14,18 +15,19 @@ var (
 )
 
 func (r *Repository) OutboxLag(ctx context.Context) (m.OutboxLag, error) {
-	var count int64
-	var oldest sql.NullTime
-	e := r.DB.QueryRowContext(ctx, `SELECT count(*),min(created_at) FROM favorites.outbox WHERE sent_at IS NULL`).Scan(&count, &oldest)
+	if !r.readyDB() {
+		return m.OutboxLag{}, m.ErrUnavailable
+	}
+	row, e := db.New(r.Pool).OutboxLag(ctx)
 	if e != nil {
 		return m.OutboxLag{}, safe(e)
 	}
-	if count == 0 || !oldest.Valid {
+	if row.PendingCount == 0 {
 		return m.OutboxLag{}, nil
 	}
-	at := oldest.Time.UTC()
+	at := row.OldestPendingAt.UTC()
 	return m.OutboxLag{
-		PendingCount:    count,
+		PendingCount:    row.PendingCount,
 		OldestPendingAt: at,
 		OldestAge:       max(0, time.Now().UTC().Sub(at)),
 	}, nil
@@ -38,22 +40,24 @@ func (r *Repository) PendingOutbox(ctx context.Context, limit int, excludeSubjec
 	if !r.readyDB() {
 		return nil, m.ErrUnavailable
 	}
-	rows, e := r.DB.QueryContext(ctx, `SELECT data FROM favorites.outbox WHERE sent_at IS NULL AND NOT ((data->>'subject')=ANY(COALESCE($2::text[],ARRAY[]::text[]))) ORDER BY seq LIMIT $1`, limit, excludeSubjects)
+	rows, e := db.New(r.Pool).ListPendingOutbox(ctx, db.ListPendingOutboxParams{
+		Limit:   int32(limit),
+		Column2: excludeSubjects,
+	})
 	if e != nil {
 		return nil, safe(e)
 	}
-	defer rows.Close()
-	out := []m.Envelope{}
-	for rows.Next() {
-		var raw []byte
+	out := make([]m.Envelope, 0, len(rows))
+	for _, raw := range rows {
 		var v m.Envelope
-		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &v) != nil {
+		if json.Unmarshal(raw, &v) != nil {
 			return nil, m.ErrUnavailable
 		}
 		out = append(out, v)
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
+
 func (r *Repository) ConfirmOutbox(ctx context.Context, id string) error {
 	if id == "" || len(id) > 200 {
 		return m.ErrInput
@@ -61,11 +65,7 @@ func (r *Repository) ConfirmOutbox(ctx context.Context, id string) error {
 	if !r.readyDB() {
 		return m.ErrUnavailable
 	}
-	res, e := r.DB.ExecContext(ctx, `UPDATE favorites.outbox SET sent_at=COALESCE(sent_at,now()) WHERE id=$1`, id)
-	if e != nil {
-		return safe(e)
-	}
-	n, e := res.RowsAffected()
+	n, e := db.New(r.Pool).ConfirmOutbox(ctx, id)
 	if e != nil {
 		return safe(e)
 	}
@@ -74,7 +74,7 @@ func (r *Repository) ConfirmOutbox(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
 func (t *transaction) notifyOutbox() error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_notify($1,'')`, m.OutboxChannel)
-	return safe(e)
+	return safe(t.q.NotifyOutbox(t.ctx, m.OutboxChannel))
 }

@@ -1,26 +1,25 @@
 package postgres
 
-import "context"
+import (
+	"context"
+
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres/internal/db"
+)
 
 // PendingResourceComplaintPurges exposes only IDs of complaints whose evidence
 // was deleted at the verified deadline. The destination acknowledges after commit.
 func (r *Repository) PendingResourceComplaintPurges(ctx context.Context, limit int) ([]string, error) {
-	rows, err := r.DB.QueryContext(ctx, "SELECT task_id FROM moderation.resource_complaint_purges ORDER BY task_id LIMIT least(greatest($1,0),100)", limit)
-	if err != nil {
-		return nil, safe(err)
+	if r == nil || r.Pool == nil {
+		return nil, m.ErrUnavailable
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, safe(err)
-		}
-		ids = append(ids, id)
-	}
-	return ids, safe(rows.Err())
+	ids, err := db.New(r.Pool).ListPendingResourceComplaintPurges(ctx, int32(limit))
+	return ids, safe(err)
 }
+
 func (r *Repository) AcknowledgeResourceComplaintPurge(ctx context.Context, id string) error {
-	_, err := r.DB.ExecContext(ctx, "DELETE FROM moderation.resource_complaint_purges WHERE task_id=$1", id)
-	return safe(err)
+	if r == nil || r.Pool == nil {
+		return m.ErrUnavailable
+	}
+	return safe(db.New(r.Pool).DeleteResourceComplaintPurge(ctx, id))
 }

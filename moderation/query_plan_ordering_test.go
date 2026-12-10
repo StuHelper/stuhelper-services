@@ -87,7 +87,7 @@ func TestTasksAndFeedbackUseTimeOrderedPaginationWithoutMissingNewArrivals(t *te
 
 	// 3. Feedback inbox returns newest received messages first across cursor pagination.
 	fbSvc := &f.Service{
-		Repo:   &pg.FeedbackRepository{DB: repo.DB},
+		Repo:   &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: &feedbackAccess{},
 		Blobs:  &feedbackBlobs{values: map[string][]byte{}},
 		Now:    func() time.Time { return now },
@@ -128,9 +128,7 @@ func TestOwnerlessTaskMetadataBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if _, err = db.Exec(pg.Schema); err != nil {
-			t.Fatal(err)
-		}
+		reapplyModerationMigrations(t, db)
 	}
 	var count int
 	if err = db.QueryRow(`SELECT count(*) FROM moderation.tasks WHERE id='old' AND content_owner='' AND content_kind='course' AND created_at='2024-01-02T03:04:05Z'`).Scan(&count); err != nil || count != 1 {

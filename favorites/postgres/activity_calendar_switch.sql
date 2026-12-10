@@ -34,10 +34,10 @@ WITH impacts AS (
     SELECT id,revision,day,first_count,data FROM saved
     RETURNING id,revision,data
 ), events AS (
-    SELECT id,data,'activity:' || encode(sha256(convert_to(id,'UTF8')),'hex') || ':' || revision AS event_id
+    SELECT id,revision,data,'activity:' || encode(sha256(convert_to(id,'UTF8')),'hex') || ':' || revision AS event_id
     FROM history
 )
-INSERT INTO favorites.outbox(id,data,created_at,calendar_conversion)
-SELECT event_id,jsonb_build_object('specversion','1.0','id',event_id,'source','favorites',
-    'type',$2::text,'subject',id,'time',transaction_timestamp(),'data',data),transaction_timestamp(),true
+INSERT INTO favorites.outbox_events(topic,aggregate_id,revision,payload,created_at)
+SELECT $2::text,id,revision,jsonb_build_object('specversion','1.0','id',event_id,'source','favorites',
+    'type',$2::text,'subject',id,'time',transaction_timestamp(),'data',data),transaction_timestamp()
 FROM events ORDER BY id COLLATE "C";

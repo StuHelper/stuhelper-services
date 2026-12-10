@@ -107,7 +107,7 @@ func TestReadOnlyPreferencesAndUnreadOnlyMarkUpdates(t *testing.T) {
 func TestCursorListUsesCompositeIndexInGenericPlanAndValidatesBounds(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	repo := &postgres.Repository{DB: f.db}
+	repo := &postgres.Repository{Pool: f.adminPool}
 	cutoffs := n.RetentionCutoffs{Read: f.now.Add(-24 * time.Hour), Unread: f.now.Add(-24 * time.Hour)}
 
 	for _, badLimit := range []int{-1, 0, 102, 10000} {
@@ -164,7 +164,11 @@ func TestCursorListUsesCompositeIndexInGenericPlanAndValidatesBounds(t *testing.
 	if _, err = tx.ExecContext(ctx, `SET LOCAL enable_seqscan = off; SET LOCAL plan_cache_mode = force_generic_plan`); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := tx.QueryContext(ctx, `EXPLAIN (COSTS OFF) `+postgres.ListCursorQuery, "alice", collected[9].UpdatedAt, collected[9].ID, cutoffs.Read, cutoffs.Unread, 11)
+	sqlStr, sqlArgs, err := postgres.BuildListQuery("alice", n.ListQuery{}, n.Cursor{UpdatedAt: collected[9].UpdatedAt, ID: collected[9].ID}, 11, cutoffs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.QueryContext(ctx, `EXPLAIN (COSTS OFF) `+sqlStr, sqlArgs...)
 	if err != nil {
 		t.Fatal(err)
 	}

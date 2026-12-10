@@ -173,7 +173,7 @@ func TestFeedbackTimeOrderedCursorPagination(t *testing.T) {
 	repo, _ := database(t)
 	clock := time.Date(2026, 11, 18, 2, 0, 0, 0, time.UTC)
 	svc := &f.Service{
-		Repo:   &pg.FeedbackRepository{DB: repo.DB},
+		Repo:   &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: &feedbackAccess{},
 		Blobs:  &feedbackBlobs{values: map[string][]byte{}},
 		Now:    func() time.Time { return clock },
@@ -250,9 +250,7 @@ func TestMigratedTimestampCursorUsesDatabasePrecision(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if _, err := db.Exec(pg.Schema); err != nil {
-			t.Fatal(err)
-		}
+		reapplyModerationMigrations(t, db)
 	}
 	for _, order := range []string{"oldest", "newest", "updated_desc"} {
 		filter := m.TaskFilter{School: "school", Admin: true, Limit: 1, Order: order}

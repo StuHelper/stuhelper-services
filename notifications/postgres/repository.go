@@ -2,41 +2,71 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
-	n "github.com/StuHelper/stuhelper-services/notifications"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"strings"
 	"time"
+
+	sq "github.com/Masterminds/squirrel"
+	"github.com/StuHelper/stuhelper-platform/migrate"
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres/internal/db"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed schema.sql
-var Schema string
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
 
-const (
-	ListFirstPageQuery = `SELECT id,type,source_module,target_kind,target_id,title_key,title_params,created_at,updated_at,read_at,count FROM notifications.items WHERE owner=$1 AND (read_at > $2 OR (read_at IS NULL AND created_at > $3)) ORDER BY updated_at DESC,id DESC LIMIT $4`
-	ListCursorQuery    = `SELECT id,type,source_module,target_kind,target_id,title_key,title_params,created_at,updated_at,read_at,count FROM notifications.items WHERE owner=$1 AND (updated_at,id)<($2,$3::uuid) AND (read_at > $4 OR (read_at IS NULL AND created_at > $5)) ORDER BY updated_at DESC,id DESC LIMIT $6`
-)
+// Migrate applies the embedded goose migrations for the notifications schema.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	if pool == nil {
+		return n.UnavailableError{Reason: n.ReasonDatabaseNil}
+	}
+	return migrate.Up(ctx, pool, migrate.Options{
+		Schema: "notifications",
+		FS:     migrationsFS,
+		Dir:    "migrations",
+	})
+}
 
-type Repository struct{ DB *sql.DB }
+type Repository struct{ Pool *pgxpool.Pool }
 
-func (r *Repository) db() (*sql.DB, error) {
-	if r == nil || r.DB == nil {
+// Migrate applies the embedded goose migrations for the notifications schema using r.Pool.
+func (r *Repository) Migrate(ctx context.Context) error {
+	if r == nil {
+		return n.UnavailableError{Reason: n.ReasonDatabaseNil}
+	}
+	return Migrate(ctx, r.Pool)
+}
+
+func (r *Repository) pool() (*pgxpool.Pool, error) {
+	if r == nil || r.Pool == nil {
 		return nil, n.UnavailableError{Reason: n.ReasonDatabaseNil}
 	}
-	return r.DB, nil
+	return r.Pool, nil
+}
+
+func ts(v time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: v.UTC(), Valid: true}
+}
+
+func toUUID(s string) (pgtype.UUID, error) {
+	parsed, err := uuid.Parse(s)
+	if err != nil {
+		return pgtype.UUID{}, n.UnavailableError{Reason: n.ReasonDatabaseConstraint}
+	}
+	return pgtype.UUID{Bytes: parsed, Valid: true}, nil
 }
 
 func safe(e error) error {
 	if e == nil {
 		return nil
 	}
-	if errors.Is(e, sql.ErrNoRows) {
+	if errors.Is(e, pgx.ErrNoRows) {
 		return n.ErrNotFound
 	}
 	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
@@ -69,37 +99,21 @@ func safe(e error) error {
 	}
 	return n.UnavailableError{Reason: n.ReasonDatabaseError}
 }
-func Migrate(ctx context.Context, db *sql.DB) error {
-	if db == nil {
-		return n.UnavailableError{Reason: n.ReasonDatabaseNil}
-	}
-	tx, e := db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback()
-	if _, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(726391840120)"); e != nil {
-		return e
-	}
-	if _, e = tx.ExecContext(ctx, Schema); e != nil {
-		return e
-	}
-	return tx.Commit()
-}
+
 func (r *Repository) CheckRuntime(ctx context.Context) error {
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return e
 	}
-	var hasUsage bool
-	if e = db.QueryRowContext(ctx, `SELECT has_schema_privilege(current_user,'notifications','USAGE')`).Scan(&hasUsage); e != nil {
+	q := db.New(pool)
+	hasUsage, e := q.HasSchemaUsage(ctx)
+	if e != nil {
 		return safe(e)
 	}
 	if !hasUsage {
 		return n.UnavailableError{Reason: n.ReasonRuntimeMissingSchema}
 	}
-	var unsafe bool
-	e = db.QueryRowContext(ctx, `SELECT rolsuper OR rolcreaterole OR rolcreatedb OR has_schema_privilege(current_user,'notifications','CREATE') OR has_table_privilege(current_user,'notifications.inbox','UPDATE,DELETE,TRUNCATE') OR has_table_privilege(current_user,'notifications.revisions','DELETE,TRUNCATE') OR has_table_privilege(current_user,'notifications.like_subjects','UPDATE,DELETE,TRUNCATE') OR has_table_privilege(current_user,'notifications.closed_owners','UPDATE,DELETE,TRUNCATE') OR has_table_privilege(current_user,'notifications.settings_revisions','UPDATE,DELETE,TRUNCATE') OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='notifications' AND pg_has_role(current_user,nspowner,'USAGE')) OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace ns ON ns.oid=c.relnamespace WHERE ns.nspname='notifications' AND pg_has_role(current_user,c.relowner,'USAGE')) FROM pg_roles WHERE rolname=current_user`).Scan(&unsafe)
+	unsafe, e := q.CheckRuntimeUnsafePrivileges(ctx)
 	if e != nil {
 		return safe(e)
 	}
@@ -107,8 +121,8 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 		return n.UnavailableError{Reason: n.ReasonRuntimeUnsafePrivilege}
 	}
 	for _, table := range []string{"items", "preferences", "inbox", "revisions", "closed_owners", "like_subjects", "settings_revisions"} {
-		var allowed bool
-		if e = db.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,$1,'SELECT') AND has_table_privilege(current_user,$1,'INSERT')`, "notifications."+table).Scan(&allowed); e != nil {
+		allowed, e := q.HasTableReadWrite(ctx, "notifications."+table)
+		if e != nil {
 			return safe(e)
 		}
 		if !allowed {
@@ -116,8 +130,11 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 		}
 	}
 	for _, table := range []string{"items", "preferences", "revisions"} {
-		var allowed bool
-		if e = db.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,$1,'UPDATE')`, "notifications."+table).Scan(&allowed); e != nil {
+		allowed, e := q.HasTablePrivilege(ctx, db.HasTablePrivilegeParams{
+			Column1: "notifications." + table,
+			Column2: "UPDATE",
+		})
+		if e != nil {
 			return safe(e)
 		}
 		if !allowed {
@@ -125,8 +142,11 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 		}
 	}
 	for _, table := range []string{"items", "preferences"} {
-		var allowed bool
-		if e = db.QueryRowContext(ctx, `SELECT has_table_privilege(current_user,$1,'DELETE')`, "notifications."+table).Scan(&allowed); e != nil {
+		allowed, e := q.HasTablePrivilege(ctx, db.HasTablePrivilegeParams{
+			Column1: "notifications." + table,
+			Column2: "DELETE",
+		})
+		if e != nil {
 			return safe(e)
 		}
 		if !allowed {
@@ -134,8 +154,8 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 		}
 	}
 	for _, function := range []string{"prune_inbox_details(integer)", "mark_closure_completed(text,text,timestamptz)", "prune_closure_markers(integer)"} {
-		var allowed bool
-		if e = db.QueryRowContext(ctx, `SELECT has_function_privilege(current_user,$1,'EXECUTE')`, "notifications."+function).Scan(&allowed); e != nil {
+		allowed, e := q.HasFunctionExecute(ctx, "notifications."+function)
+		if e != nil {
 			return safe(e)
 		}
 		if !allowed {
@@ -147,23 +167,22 @@ func (r *Repository) CheckRuntime(ctx context.Context) error {
 
 // lockOwner serializes per-recipient mutations (delivery, preference changes,
 // read transitions, and account closure) without recreating rows for closed owners.
-func lockOwner(ctx context.Context, tx *sql.Tx, owner string) (bool, n.Preferences, error) {
-	if _, e := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "notifications:owner:"+owner); e != nil {
+func lockOwner(ctx context.Context, q *db.Queries, owner string) (bool, n.Preferences, error) {
+	if e := q.AcquireAdvisoryLock(ctx, "notifications:owner:"+owner); e != nil {
 		return false, n.Preferences{}, e
 	}
-	var closed bool
-	if e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notifications.closed_owners WHERE owner=$1)`, owner).Scan(&closed); e != nil {
+	closed, e := q.IsOwnerClosed(ctx, owner)
+	if e != nil {
 		return false, n.Preferences{}, e
 	}
 	if closed {
 		return true, n.Preferences{}, nil
 	}
-	var prefs n.Preferences
-	err := tx.QueryRowContext(ctx, `SELECT reply_enabled,like_enabled FROM notifications.preferences WHERE owner=$1 FOR UPDATE`, owner).Scan(&prefs.ReplyEnabled, &prefs.LikeEnabled)
-	if errors.Is(err, sql.ErrNoRows) {
+	row, err := q.GetPreferencesForUpdate(ctx, owner)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, n.Preferences{ReplyEnabled: true, LikeEnabled: true}, nil
 	}
-	return false, prefs, err
+	return false, n.Preferences{ReplyEnabled: row.ReplyEnabled, LikeEnabled: row.LikeEnabled}, err
 }
 
 func interactionAllowed(titleKey string, prefs n.Preferences) bool {
@@ -178,8 +197,8 @@ func interactionAllowed(titleKey string, prefs n.Preferences) bool {
 }
 
 func (r *Repository) ensureOpenOwner(ctx context.Context, owner string) error {
-	var closed bool
-	if e := r.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notifications.closed_owners WHERE owner=$1)`, owner).Scan(&closed); e != nil {
+	closed, e := db.New(r.Pool).IsOwnerClosed(ctx, owner)
+	if e != nil {
 		return safe(e)
 	}
 	if closed {
@@ -193,57 +212,53 @@ var (
 	_ n.Repository    = (*Repository)(nil)
 )
 
-type receiptReader interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func readDeliveryReceipt(ctx context.Context, reader receiptReader, source, id, hash string) (n.Result, bool, error) {
-	var old string
-	var saved []byte
+func readDeliveryReceipt(ctx context.Context, q *db.Queries, source, id, hash string) (n.Result, bool, error) {
 	var result n.Result
-	err := reader.QueryRowContext(ctx, `SELECT fingerprint,result FROM notifications.inbox WHERE source=$1 AND event_id=$2`, source, id).Scan(&old, &saved)
-	if errors.Is(err, sql.ErrNoRows) {
+	row, err := q.GetDeliveryReceipt(ctx, db.GetDeliveryReceiptParams{Source: source, EventID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return result, false, nil
 	}
 	if err != nil {
 		return result, false, safe(err)
 	}
-	if old != hash {
+	if row.Fingerprint != hash {
 		return result, true, n.ErrConflict
 	}
-	if len(saved) == 0 {
+	if len(row.Result) == 0 {
 		return n.Result{Ignored: true}, true, nil
 	}
-	if err = json.Unmarshal(saved, &result); err != nil {
+	if err = json.Unmarshal(row.Result, &result); err != nil {
 		return n.Result{}, true, n.UnavailableError{Reason: n.ReasonCorruptStoredJSON}
 	}
 	return result, true, nil
 }
 
 func (r *Repository) ReplayDelivery(ctx context.Context, source, id, hash string) (n.Result, bool, error) {
-	db, err := r.db()
+	pool, err := r.pool()
 	if err != nil {
 		return n.Result{}, false, err
 	}
-	return readDeliveryReceipt(ctx, db, source, id, hash)
+	return readDeliveryReceipt(ctx, db.New(pool), source, id, hash)
 }
+
 func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn func() time.Time, window time.Duration) (n.Result, error) {
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return n.Result{}, e
 	}
-	tx, e := db.BeginTx(ctx, nil)
+	tx, e := pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
 		return n.Result{}, safe(e)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
 	// Serialize the globally unique event identity even if a replay changes subject
 	// or recipient. Hash collisions only serialize unrelated events, never dedupe them.
 	identity, _ := json.Marshal([]string{d.Source, d.ID})
-	if _, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", string(identity)); e != nil {
+	if e = q.AcquireAdvisoryLock(ctx, string(identity)); e != nil {
 		return n.Result{}, safe(e)
 	}
-	result, found, e := readDeliveryReceipt(ctx, tx, d.Source, d.ID, hash)
+	result, found, e := readDeliveryReceipt(ctx, q, d.Source, d.ID, hash)
 	if e != nil || found {
 		return result, e
 	}
@@ -251,24 +266,31 @@ func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn 
 	if d.Type == "interaction" {
 		expectedInteractionKey = d.TitleKey
 	}
-	if _, e = tx.ExecContext(ctx, `INSERT INTO notifications.revisions(source,subject,revision,interaction_title_key) VALUES($1,$2,0,$3) ON CONFLICT DO NOTHING`, d.Source, d.Subject, expectedInteractionKey); e != nil {
+	if e = q.EnsureRevisionRow(ctx, db.EnsureRevisionRowParams{
+		Source:              d.Source,
+		Subject:             d.Subject,
+		InteractionTitleKey: expectedInteractionKey,
+	}); e != nil {
 		return n.Result{}, safe(e)
 	}
-	var revision int64
-	var boundKey string
-	if e = tx.QueryRowContext(ctx, `SELECT revision,interaction_title_key FROM notifications.revisions WHERE source=$1 AND subject=$2 FOR UPDATE`, d.Source, d.Subject).Scan(&revision, &boundKey); e != nil {
+	revRow, e := q.GetRevisionForUpdate(ctx, db.GetRevisionForUpdateParams{Source: d.Source, Subject: d.Subject})
+	if e != nil {
 		return n.Result{}, safe(e)
 	}
 	if expectedInteractionKey != "" {
-		if boundKey == "" {
-			if _, e = tx.ExecContext(ctx, `UPDATE notifications.revisions SET interaction_title_key=$3 WHERE source=$1 AND subject=$2`, d.Source, d.Subject, expectedInteractionKey); e != nil {
+		if revRow.InteractionTitleKey == "" {
+			if e = q.SetRevisionInteractionTitleKey(ctx, db.SetRevisionInteractionTitleKeyParams{
+				Source:              d.Source,
+				Subject:             d.Subject,
+				InteractionTitleKey: expectedInteractionKey,
+			}); e != nil {
 				return n.Result{}, safe(e)
 			}
-		} else if boundKey != expectedInteractionKey {
+		} else if revRow.InteractionTitleKey != expectedInteractionKey {
 			return n.Result{}, n.ErrInput
 		}
 	}
-	result.Ignored = d.Revision <= revision
+	result.Ignored = d.Revision <= revRow.Revision
 	var now time.Time
 	if result.Ignored {
 		now = nowFn().UTC()
@@ -284,7 +306,7 @@ func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn 
 		closedByRecipient := make([]bool, len(d.Recipients))
 		prefsByRecipient := make([]n.Preferences, len(d.Recipients))
 		for i, recipient := range d.Recipients {
-			closed, prefs, err := lockOwner(ctx, tx, recipient)
+			closed, prefs, err := lockOwner(ctx, q, recipient)
 			if err != nil {
 				return n.Result{}, safe(err)
 			}
@@ -298,11 +320,11 @@ func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn 
 			} else if d.Type == "interaction" && !interactionAllowed(d.TitleKey, prefsByRecipient[i]) {
 				entry.SuppressionReason = n.SuppressionInteractionDisabled
 			} else if d.TitleKey == "notifications.interaction.like" {
-				ins, err := tx.ExecContext(ctx, `INSERT INTO notifications.like_subjects(owner,source,subject) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, recipient, d.Source, d.Subject)
-				if err != nil {
-					return n.Result{}, safe(err)
-				}
-				rows, err := ins.RowsAffected()
+				rows, err := q.InsertLikeSubject(ctx, db.InsertLikeSubjectParams{
+					Owner:   recipient,
+					Source:  d.Source,
+					Subject: d.Subject,
+				})
 				if err != nil {
 					return n.Result{}, safe(err)
 				}
@@ -310,7 +332,7 @@ func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn 
 					entry.SuppressionReason = n.SuppressionDuplicateInteraction
 				}
 			}
-			entry, e = writeNotification(ctx, tx, d, entry, now, window)
+			entry, e = writeNotification(ctx, q, d, entry, now, window)
 			if e != nil {
 				return n.Result{}, e
 			}
@@ -318,7 +340,11 @@ func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn 
 		}
 	}
 	if !result.Ignored {
-		if _, e = tx.ExecContext(ctx, `UPDATE notifications.revisions SET revision=$3 WHERE source=$1 AND subject=$2`, d.Source, d.Subject, d.Revision); e != nil {
+		if e = q.UpdateRevisionNumber(ctx, db.UpdateRevisionNumberParams{
+			Source:   d.Source,
+			Subject:  d.Subject,
+			Revision: d.Revision,
+		}); e != nil {
 			return n.Result{}, safe(e)
 		}
 	}
@@ -326,16 +352,24 @@ func (r *Repository) Consume(ctx context.Context, d n.Event, hash string, nowFn 
 	if e != nil {
 		return n.Result{}, n.ErrUnavailable
 	}
-	if _, e = tx.ExecContext(ctx, `INSERT INTO notifications.inbox(source,event_id,subject,revision,fingerprint,result,consumed_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, d.Source, d.ID, d.Subject, d.Revision, hash, saved, now); e != nil {
+	if e = q.InsertInboxReceipt(ctx, db.InsertInboxReceiptParams{
+		Source:      d.Source,
+		EventID:     d.ID,
+		Subject:     d.Subject,
+		Revision:    d.Revision,
+		Fingerprint: hash,
+		Result:      saved,
+		ConsumedAt:  ts(now),
+	}); e != nil {
 		return n.Result{}, safe(e)
 	}
-	if e = tx.Commit(); e != nil {
+	if e = tx.Commit(ctx); e != nil {
 		return n.Result{}, safe(e)
 	}
 	return result, nil
 }
 
-func writeNotification(ctx context.Context, tx *sql.Tx, d n.Event, result n.RecipientResult, now time.Time, window time.Duration) (n.RecipientResult, error) {
+func writeNotification(ctx context.Context, q *db.Queries, d n.Event, result n.RecipientResult, now time.Time, window time.Duration) (n.RecipientResult, error) {
 	presentation := d.PresentationFor(result.Recipient)
 	params, e := json.Marshal(presentation.TitleParams)
 	if e != nil {
@@ -343,16 +377,46 @@ func writeNotification(ctx context.Context, tx *sql.Tx, d n.Event, result n.Reci
 	}
 	if result.SuppressionReason == "" {
 		if d.Type == "interaction" {
-			e = tx.QueryRowContext(ctx, `SELECT id FROM notifications.items WHERE owner=$1 AND type='interaction' AND source_module=$2 AND target_kind=$3 AND target_id=$4 AND title_key=$5 AND title_params=$6 AND created_at>$7 AND read_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`, result.Recipient, d.Source, presentation.Target.Kind, presentation.Target.ID, presentation.TitleKey, params, now.Add(-window)).Scan(&result.ID)
-			if e != nil && !errors.Is(e, sql.ErrNoRows) {
-				return n.RecipientResult{}, safe(e)
+			foundID, err := q.FindAggregatableInteractionItem(ctx, db.FindAggregatableInteractionItemParams{
+				Owner:        result.Recipient,
+				SourceModule: d.Source,
+				TargetKind:   presentation.Target.Kind,
+				TargetID:     presentation.Target.ID,
+				TitleKey:     presentation.TitleKey,
+				TitleParams:  params,
+				CreatedAt:    ts(now.Add(-window)),
+			})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return n.RecipientResult{}, safe(err)
+			}
+			if err == nil {
+				result.ID = foundID
 			}
 		}
 		if result.ID != "" {
-			_, e = tx.ExecContext(ctx, `UPDATE notifications.items SET count=count+1,updated_at=GREATEST(updated_at,$2) WHERE id=$1`, result.ID, now)
+			uid, err := toUUID(result.ID)
+			if err != nil {
+				return n.RecipientResult{}, err
+			}
+			e = q.IncrementItemCount(ctx, db.IncrementItemCountParams{
+				Column1:   uid,
+				UpdatedAt: ts(now),
+			})
 		} else {
-			result.ID = uuid.NewString()
-			_, e = tx.ExecContext(ctx, `INSERT INTO notifications.items(id,owner,box,type,source_module,target_kind,target_id,title_key,title_params,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)`, result.ID, result.Recipient, n.BoxForTitleKey(presentation.TitleKey), d.Type, d.Source, presentation.Target.Kind, presentation.Target.ID, presentation.TitleKey, params, now)
+			newID := uuid.New()
+			result.ID = newID.String()
+			e = q.InsertNotificationItem(ctx, db.InsertNotificationItemParams{
+				Column1:      pgtype.UUID{Bytes: newID, Valid: true},
+				Owner:        result.Recipient,
+				Box:          n.BoxForTitleKey(presentation.TitleKey),
+				Type:         d.Type,
+				SourceModule: d.Source,
+				TargetKind:   presentation.Target.Kind,
+				TargetID:     presentation.Target.ID,
+				TitleKey:     presentation.TitleKey,
+				TitleParams:  params,
+				CreatedAt:    ts(now),
+			})
 		}
 		if e != nil {
 			return n.RecipientResult{}, safe(e)
@@ -360,51 +424,49 @@ func writeNotification(ctx context.Context, tx *sql.Tx, d n.Event, result n.Reci
 	}
 	return result, nil
 }
+
+// BuildListQuery constructs the parameterized filtered list query using squirrel.
+func BuildListQuery(owner string, q n.ListQuery, c n.Cursor, limit int, cutoffs n.RetentionCutoffs) (string, []any, error) {
+	if limit < 1 || limit > 101 || (c.ID == "") != c.UpdatedAt.IsZero() {
+		return "", nil, n.ErrInput
+	}
+	b := sq.StatementBuilder.PlaceholderFormat(sq.Dollar).
+		Select("id::text", "type", "source_module", "target_kind", "target_id", "title_key", "title_params", "created_at", "updated_at", "read_at", "count").
+		From("notifications.items").
+		Where(sq.Eq{"owner": owner})
+	if q.Box != "" {
+		b = b.Where(sq.Eq{"box": q.Box})
+	}
+	if q.Type != "" {
+		b = b.Where(sq.Eq{"type": q.Type})
+	}
+	if q.UnreadOnly {
+		b = b.Where("read_at IS NULL")
+	}
+	if c.ID != "" {
+		b = b.Where("(updated_at, id) < (?, ?::uuid)", c.UpdatedAt, c.ID)
+	}
+	if q.UnreadOnly {
+		b = b.Where(sq.Gt{"created_at": cutoffs.Unread})
+	} else {
+		b = b.Where("(read_at > ? OR (read_at IS NULL AND created_at > ?))", cutoffs.Read, cutoffs.Unread)
+	}
+	return b.OrderBy("updated_at DESC", "id DESC").Limit(uint64(limit)).ToSql()
+}
+
 func (r *Repository) ListFiltered(ctx context.Context, owner string, q n.ListQuery, c n.Cursor, limit int, cutoffs n.RetentionCutoffs) ([]n.Notification, error) {
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return nil, e
 	}
 	if e = r.ensureOpenOwner(ctx, owner); e != nil {
 		return nil, e
 	}
-	if limit < 1 || limit > 101 || (c.ID == "") != c.UpdatedAt.IsZero() {
-		return nil, n.ErrInput
+	query, args, e := BuildListQuery(owner, q, c, limit, cutoffs)
+	if e != nil {
+		return nil, e
 	}
-	clauses := []string{"owner=$1"}
-	args := []any{owner}
-	if q.Box != "" {
-		args = append(args, q.Box)
-		clauses = append(clauses, fmt.Sprintf("box=$%d", len(args)))
-	}
-	if q.Type != "" {
-		args = append(args, q.Type)
-		clauses = append(clauses, fmt.Sprintf("type=$%d", len(args)))
-	}
-	if q.UnreadOnly {
-		clauses = append(clauses, "read_at IS NULL")
-	}
-	if c.ID != "" {
-		args = append(args, c.UpdatedAt, c.ID)
-		clauses = append(clauses, fmt.Sprintf("(updated_at,id)<($%d,$%d::uuid)", len(args)-1, len(args)))
-	}
-	if q.UnreadOnly {
-		args = append(args, cutoffs.Unread)
-		clauses = append(clauses, fmt.Sprintf("created_at > $%d", len(args)))
-	} else {
-		args = append(args, cutoffs.Read, cutoffs.Unread)
-		clauses = append(clauses, fmt.Sprintf("(read_at > $%d OR (read_at IS NULL AND created_at > $%d))", len(args)-1, len(args)))
-	}
-	args = append(args, limit)
-	query := fmt.Sprintf("SELECT id,type,source_module,target_kind,target_id,title_key,title_params,created_at,updated_at,read_at,count FROM notifications.items WHERE %s ORDER BY updated_at DESC,id DESC LIMIT $%d", strings.Join(clauses, " AND "), len(args))
-	if q.Box == "" && q.Type == "" && !q.UnreadOnly {
-		if c.ID == "" {
-			query = ListFirstPageQuery
-		} else {
-			query = ListCursorQuery
-		}
-	}
-	rows, e := db.QueryContext(ctx, query, args...)
+	rows, e := pool.Query(ctx, query, args...)
 	if e != nil {
 		return nil, safe(e)
 	}
@@ -423,71 +485,66 @@ func (r *Repository) ListFiltered(ctx context.Context, owner string, q n.ListQue
 	}
 	return out, safe(rows.Err())
 }
+
 func (r *Repository) UnreadSummary(ctx context.Context, owner string, unreadCutoff time.Time) (n.UnreadSummary, error) {
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return n.UnreadSummary{}, e
 	}
 	if e = r.ensureOpenOwner(ctx, owner); e != nil {
 		return n.UnreadSummary{}, e
 	}
-	return unreadSummary(ctx, db, owner, unreadCutoff)
+	return unreadSummary(ctx, db.New(pool), owner, unreadCutoff)
 }
 
-type unreadReader interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-func unreadSummary(ctx context.Context, reader unreadReader, owner string, cutoff time.Time) (n.UnreadSummary, error) {
-	rows, e := reader.QueryContext(ctx, `SELECT box,type,count(*) FROM notifications.items WHERE owner=$1 AND read_at IS NULL AND created_at > $2 GROUP BY box,type`, owner, cutoff)
+func unreadSummary(ctx context.Context, q *db.Queries, owner string, cutoff time.Time) (n.UnreadSummary, error) {
+	rows, e := q.ListUnreadSummaryGroups(ctx, db.ListUnreadSummaryGroupsParams{
+		Owner:     owner,
+		CreatedAt: ts(cutoff),
+	})
 	if e != nil {
 		return n.UnreadSummary{}, safe(e)
 	}
-	defer rows.Close()
 	var out n.UnreadSummary
-	for rows.Next() {
-		var box, kind string
-		var cnt int64
-		if e = rows.Scan(&box, &kind, &cnt); e != nil {
-			return n.UnreadSummary{}, safe(e)
-		}
-		out.Count += cnt
-		switch box {
+	for _, row := range rows {
+		out.Count += row.Cnt
+		switch row.Box {
 		case n.BoxInteraction:
-			out.ByBox.Interaction += cnt
+			out.ByBox.Interaction += row.Cnt
 		case n.BoxReview:
-			out.ByBox.Review += cnt
+			out.ByBox.Review += row.Cnt
 		case n.BoxVerification:
-			out.ByBox.Verification += cnt
+			out.ByBox.Verification += row.Cnt
 		default:
-			out.ByBox.System += cnt
+			out.ByBox.System += row.Cnt
 		}
-		switch kind {
+		switch row.Type {
 		case "interaction":
-			out.ByType.Interaction += cnt
+			out.ByType.Interaction += row.Cnt
 		case "business":
-			out.ByType.Business += cnt
+			out.ByType.Business += row.Cnt
 		case "security":
-			out.ByType.Security += cnt
+			out.ByType.Security += row.Cnt
 		case "account":
-			out.ByType.Account += cnt
+			out.ByType.Account += row.Cnt
 		}
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
 
 // updateInbox serializes a recipient's write and unread summary with delivery and closure.
-func (r *Repository) updateInbox(ctx context.Context, owner string, clock n.RetentionClock, mutate func(*sql.Tx, time.Time, n.RetentionCutoffs) error) (n.UnreadSummary, error) {
-	db, e := r.db()
+func (r *Repository) updateInbox(ctx context.Context, owner string, clock n.RetentionClock, mutate func(pgx.Tx, *db.Queries, time.Time, n.RetentionCutoffs) error) (n.UnreadSummary, error) {
+	pool, e := r.pool()
 	if e != nil {
 		return n.UnreadSummary{}, e
 	}
-	tx, e := db.BeginTx(ctx, nil)
+	tx, e := pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
 		return n.UnreadSummary{}, safe(e)
 	}
-	defer tx.Rollback()
-	closed, _, e := lockOwner(ctx, tx, owner)
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+	closed, _, e := lockOwner(ctx, q, owner)
 	if e != nil {
 		return n.UnreadSummary{}, safe(e)
 	}
@@ -495,30 +552,32 @@ func (r *Repository) updateInbox(ctx context.Context, owner string, clock n.Rete
 		return n.UnreadSummary{}, n.ErrForbidden
 	}
 	now, cutoffs := clock()
-	if e = mutate(tx, now, cutoffs); e != nil {
+	if e = mutate(tx, q, now, cutoffs); e != nil {
 		return n.UnreadSummary{}, e
 	}
-	summary, e := unreadSummary(ctx, tx, owner, cutoffs.Unread)
+	summary, e := unreadSummary(ctx, q, owner, cutoffs.Unread)
 	if e != nil {
 		return n.UnreadSummary{}, e
 	}
-	if e = tx.Commit(); e != nil {
+	if e = tx.Commit(ctx); e != nil {
 		return n.UnreadSummary{}, safe(e)
 	}
 	return summary, nil
 }
 
 func (r *Repository) MarkRead(ctx context.Context, owner, id string, clock n.RetentionClock) (n.UnreadSummary, error) {
-	return r.updateInbox(ctx, owner, clock, func(tx *sql.Tx, now time.Time, cutoffs n.RetentionCutoffs) error {
-		var exists bool
-		e := tx.QueryRowContext(ctx, `WITH updated AS (
-  UPDATE notifications.items SET read_at=greatest($3,created_at)
-  WHERE owner=$1 AND id=$2::uuid AND read_at IS NULL AND created_at > $4
-  RETURNING id
- )
- SELECT EXISTS(SELECT 1 FROM updated)
-     OR EXISTS(SELECT 1 FROM notifications.items WHERE owner=$1 AND id=$2::uuid AND read_at > $5)`,
-			owner, id, now, cutoffs.Unread, cutoffs.Read).Scan(&exists)
+	return r.updateInbox(ctx, owner, clock, func(_ pgx.Tx, q *db.Queries, now time.Time, cutoffs n.RetentionCutoffs) error {
+		uid, err := toUUID(id)
+		if err != nil {
+			return err
+		}
+		exists, e := q.MarkNotificationRead(ctx, db.MarkNotificationReadParams{
+			Owner:     owner,
+			Column2:   uid,
+			Column3:   ts(now),
+			CreatedAt: ts(cutoffs.Unread),
+			ReadAt:    ts(cutoffs.Read),
+		})
 		if e != nil {
 			return safe(e)
 		}
@@ -528,61 +587,74 @@ func (r *Repository) MarkRead(ctx context.Context, owner, id string, clock n.Ret
 		return nil
 	})
 }
+
 func (r *Repository) MarkAllReadFiltered(ctx context.Context, owner string, filter n.ReadFilter, clock n.RetentionClock) (n.UnreadSummary, error) {
-	return r.updateInbox(ctx, owner, clock, func(tx *sql.Tx, now time.Time, cutoffs n.RetentionCutoffs) error {
-		clauses := []string{"owner=$1", "read_at IS NULL", "created_at > $3"}
-		args := []any{owner, now, cutoffs.Unread}
+	return r.updateInbox(ctx, owner, clock, func(tx pgx.Tx, _ *db.Queries, now time.Time, cutoffs n.RetentionCutoffs) error {
+		b := sq.StatementBuilder.PlaceholderFormat(sq.Dollar).
+			Update("notifications.items").
+			Set("read_at", sq.Expr("greatest(?::timestamptz, created_at)", now.UTC())).
+			Where(sq.Eq{"owner": owner}).
+			Where("read_at IS NULL").
+			Where(sq.Gt{"created_at": cutoffs.Unread.UTC()})
 		if filter.Box != "" {
-			args = append(args, filter.Box)
-			clauses = append(clauses, fmt.Sprintf("box=$%d", len(args)))
+			b = b.Where(sq.Eq{"box": filter.Box})
 		}
 		if filter.Type != "" {
-			args = append(args, filter.Type)
-			clauses = append(clauses, fmt.Sprintf("type=$%d", len(args)))
+			b = b.Where(sq.Eq{"type": filter.Type})
 		}
-		query := "UPDATE notifications.items SET read_at=greatest($2,created_at) WHERE " + strings.Join(clauses, " AND ")
-		_, e := tx.ExecContext(ctx, query, args...)
+		query, args, err := b.ToSql()
+		if err != nil {
+			return safe(err)
+		}
+		_, e := tx.Exec(ctx, query, args...)
 		return safe(e)
 	})
 }
+
 func (r *Repository) Delete(ctx context.Context, owner, id string, clock n.RetentionClock) (n.UnreadSummary, error) {
-	return r.updateInbox(ctx, owner, clock, func(tx *sql.Tx, _ time.Time, _ n.RetentionCutoffs) error {
-		var deleted string
-		return safe(tx.QueryRowContext(ctx, `DELETE FROM notifications.items WHERE owner=$1 AND id=$2::uuid RETURNING id`, owner, id).Scan(&deleted))
+	return r.updateInbox(ctx, owner, clock, func(_ pgx.Tx, q *db.Queries, _ time.Time, _ n.RetentionCutoffs) error {
+		uid, err := toUUID(id)
+		if err != nil {
+			return err
+		}
+		_, e := q.DeleteNotificationItem(ctx, db.DeleteNotificationItemParams{
+			Owner:   owner,
+			Column2: uid,
+		})
+		return safe(e)
 	})
 }
+
 func (r *Repository) Preferences(ctx context.Context, owner string) (n.Preferences, error) {
-	db, err := r.db()
+	pool, err := r.pool()
 	if err != nil {
 		return n.Preferences{}, err
 	}
-	var closed bool
-	var prefs n.Preferences
-	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notifications.closed_owners WHERE owner=$1),
- COALESCE(p.reply_enabled,true),COALESCE(p.like_enabled,true)
- FROM (VALUES(1)) AS v(n) LEFT JOIN notifications.preferences p ON p.owner=$1`, owner).Scan(&closed, &prefs.ReplyEnabled, &prefs.LikeEnabled)
+	row, err := db.New(pool).GetOwnerPreferencesWithClosed(ctx, owner)
 	if err != nil {
 		return n.Preferences{}, safe(err)
 	}
-	if closed {
+	if row.Closed {
 		return n.Preferences{}, n.ErrForbidden
 	}
-	return prefs, nil
+	return n.Preferences{ReplyEnabled: row.ReplyEnabled, LikeEnabled: row.LikeEnabled}, nil
 }
+
 func (r *Repository) UpdatePreferences(ctx context.Context, owner string, patch n.PreferencesUpdate) (n.Preferences, error) {
 	if patch.ReplyEnabled == nil && patch.LikeEnabled == nil {
 		return n.Preferences{}, n.ErrInput
 	}
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return n.Preferences{}, e
 	}
-	tx, e := db.BeginTx(ctx, nil)
+	tx, e := pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
 		return n.Preferences{}, safe(e)
 	}
-	defer tx.Rollback()
-	closed, prefs, e := lockOwner(ctx, tx, owner)
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+	closed, prefs, e := lockOwner(ctx, q, owner)
 	if closed {
 		return n.Preferences{}, n.ErrForbidden
 	}
@@ -595,95 +667,96 @@ func (r *Repository) UpdatePreferences(ctx context.Context, owner string, patch 
 	if patch.LikeEnabled != nil {
 		prefs.LikeEnabled = *patch.LikeEnabled
 	}
-	if _, e = tx.ExecContext(ctx, `INSERT INTO notifications.preferences(owner,reply_enabled,like_enabled) VALUES($1,$2,$3) ON CONFLICT(owner) DO UPDATE SET reply_enabled=EXCLUDED.reply_enabled,like_enabled=EXCLUDED.like_enabled`, owner, prefs.ReplyEnabled, prefs.LikeEnabled); e != nil {
+	if e = q.UpsertPreferences(ctx, db.UpsertPreferencesParams{
+		Owner:        owner,
+		ReplyEnabled: prefs.ReplyEnabled,
+		LikeEnabled:  prefs.LikeEnabled,
+	}); e != nil {
 		return n.Preferences{}, safe(e)
 	}
-	return prefs, safe(tx.Commit())
+	return prefs, safe(tx.Commit(ctx))
 }
+
 func (r *Repository) CloseAccount(ctx context.Context, owner, closureID string, now time.Time) error {
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return e
 	}
-	tx, e := db.BeginTx(ctx, nil)
+	tx, e := pool.BeginTx(ctx, pgx.TxOptions{})
 	if e != nil {
 		return safe(e)
 	}
-	defer tx.Rollback()
-	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "notifications:owner:"+owner); e != nil {
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
+	if e = q.AcquireAdvisoryLock(ctx, "notifications:owner:"+owner); e != nil {
 		return safe(e)
 	}
-	var saved string
-	e = tx.QueryRowContext(ctx, `SELECT closure_id FROM notifications.closed_owners WHERE owner=$1`, owner).Scan(&saved)
+	saved, e := q.GetClosedOwnerID(ctx, owner)
 	if e == nil {
 		if saved != closureID {
 			return n.ErrConflict
 		}
 		return nil
 	}
-	if !errors.Is(e, sql.ErrNoRows) {
+	if !errors.Is(e, pgx.ErrNoRows) {
 		return safe(e)
 	}
-	if _, e = tx.ExecContext(ctx, `INSERT INTO notifications.closed_owners(owner,closure_id,closed_at) VALUES($1,$2,$3)`, owner, closureID, now); e != nil {
+	if e = q.InsertClosedOwner(ctx, db.InsertClosedOwnerParams{
+		Owner:     owner,
+		ClosureID: closureID,
+		ClosedAt:  ts(now),
+	}); e != nil {
 		return safe(e)
 	}
-	if _, e = tx.ExecContext(ctx, `DELETE FROM notifications.items WHERE owner=$1`, owner); e != nil {
+	if e = q.DeleteOwnerItems(ctx, owner); e != nil {
 		return safe(e)
 	}
-	if _, e = tx.ExecContext(ctx, `DELETE FROM notifications.preferences WHERE owner=$1`, owner); e != nil {
+	if e = q.DeleteOwnerPreferences(ctx, owner); e != nil {
 		return safe(e)
 	}
-	return safe(tx.Commit())
+	return safe(tx.Commit(ctx))
 }
+
 func (r *Repository) Cleanup(ctx context.Context, cutoffs n.RetentionCutoffs, limit int) (int64, error) {
 	if limit < 1 || limit > 10000 {
 		return 0, n.ErrInput
 	}
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return 0, e
 	}
-	// Take bounded candidates from each expiry index, then delete no more than
-	// limit in deadline order. Time minus cutoff compares how overdue each item is.
-	result, e := db.ExecContext(ctx, `WITH expired_read AS (
-  SELECT id, read_at - $1::timestamptz AS overdue_order FROM notifications.items
-  WHERE read_at <= $1 ORDER BY read_at,id LIMIT $3 FOR UPDATE SKIP LOCKED
- ), expired_unread AS (
-  SELECT id, created_at - $2::timestamptz AS overdue_order FROM notifications.items
-  WHERE read_at IS NULL AND created_at <= $2 ORDER BY created_at,id LIMIT $3 FOR UPDATE SKIP LOCKED
- ), expired AS (
-  SELECT id FROM (SELECT * FROM expired_read UNION ALL SELECT * FROM expired_unread) candidates
-  ORDER BY overdue_order,id LIMIT $3
- )
- DELETE FROM notifications.items USING expired WHERE items.id=expired.id`, cutoffs.Read, cutoffs.Unread, limit)
-	if e != nil {
-		return 0, safe(e)
-	}
-	count, e := result.RowsAffected()
+	count, e := db.New(pool).CleanupExpiredItems(ctx, db.CleanupExpiredItemsParams{
+		Column1: ts(cutoffs.Read),
+		Column2: ts(cutoffs.Unread),
+		Limit:   int32(limit),
+	})
 	return count, safe(e)
 }
 
 func (r *Repository) MaintenanceStats(ctx context.Context, cutoffs n.RetentionCutoffs) (n.MaintenanceStats, error) {
 	var stats n.MaintenanceStats
-	var oldest sql.NullTime
-	db, e := r.db()
+	pool, e := r.pool()
 	if e != nil {
 		return n.MaintenanceStats{}, e
 	}
-	e = db.QueryRowContext(ctx, `SELECT count(*),min(created_at) FROM notifications.items
- WHERE read_at <= $1 OR (read_at IS NULL AND created_at <= $2)`, cutoffs.Read, cutoffs.Unread).Scan(&stats.ExpiredItems, &oldest)
+	q := db.New(pool)
+	row, e := q.GetExpiredItemsStats(ctx, db.GetExpiredItemsStatsParams{
+		ReadAt:    ts(cutoffs.Read),
+		CreatedAt: ts(cutoffs.Unread),
+	})
 	if e != nil {
 		return n.MaintenanceStats{}, safe(e)
 	}
-	if oldest.Valid {
-		t := oldest.Time.UTC()
+	stats.ExpiredItems = row.ExpiredCount
+	if row.OldestAt.Valid {
+		t := row.OldestAt.Time.UTC()
 		stats.OldestExpiredAt = &t
 	}
-	inboxEst, e := r.estimateTableRows(ctx, "inbox")
+	inboxEst, e := r.estimateTableRows(ctx, q, "inbox")
 	if e != nil {
 		return n.MaintenanceStats{}, e
 	}
-	revEst, e := r.estimateTableRows(ctx, "revisions")
+	revEst, e := r.estimateTableRows(ctx, q, "revisions")
 	if e != nil {
 		return n.MaintenanceStats{}, e
 	}
@@ -692,9 +765,8 @@ func (r *Repository) MaintenanceStats(ctx context.Context, cutoffs n.RetentionCu
 	return stats, nil
 }
 
-func (r *Repository) estimateTableRows(ctx context.Context, table string) (int64, error) {
-	var estimate float64
-	e := r.DB.QueryRowContext(ctx, `SELECT c.reltuples FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='notifications' AND c.relname=$1`, table).Scan(&estimate)
+func (r *Repository) estimateTableRows(ctx context.Context, q *db.Queries, table string) (int64, error) {
+	estimate, e := q.EstimateTableReltuples(ctx, table)
 	if e != nil {
 		return 0, safe(e)
 	}
@@ -704,9 +776,9 @@ func (r *Repository) estimateTableRows(ctx context.Context, table string) (int64
 	var bounded int64
 	switch table {
 	case "inbox":
-		e = r.DB.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM notifications.inbox LIMIT 100000) s`).Scan(&bounded)
+		bounded, e = q.CountInboxBounded(ctx)
 	case "revisions":
-		e = r.DB.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM notifications.revisions LIMIT 100000) s`).Scan(&bounded)
+		bounded, e = q.CountRevisionsBounded(ctx)
 	default:
 		return 0, n.ErrInput
 	}

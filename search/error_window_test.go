@@ -9,6 +9,7 @@ import (
 	"github.com/StuHelper/stuhelper-services/search/httpapi"
 	"github.com/StuHelper/stuhelper-services/search/postgres"
 	"github.com/StuHelper/stuhelper-services/search/sdk"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,14 +32,14 @@ func TestErrorCodeEnumRetryAfterAndPopularWindowDays(t *testing.T) {
 	if _, err := adminDB.Exec("CREATE DATABASE " + name); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("pgx", dsn+" dbname="+name)
+	pool, err := pgxpool.New(context.Background(), dsn+" dbname="+name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close(); adminDB.Exec("DROP DATABASE " + name + " WITH (FORCE)") })
+	t.Cleanup(func() { pool.Close(); adminDB.Exec("DROP DATABASE " + name + " WITH (FORCE)") })
 
 	ctx := context.Background()
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := postgres.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,7 +50,7 @@ func TestErrorCodeEnumRetryAfterAndPopularWindowDays(t *testing.T) {
 		denied:     map[string]bool{},
 		votes:      map[string][]s.Vote{},
 	}
-	repo := &postgres.Repository{DB: db}
+	repo := &postgres.Repository{Pool: pool}
 	svc, err := s.New(repo, f, s.Config{
 		QueryTimeout:       time.Second,
 		HeatWindow:         30 * 24 * time.Hour,

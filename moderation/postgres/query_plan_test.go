@@ -5,14 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
+	"os"
 	"testing"
 	"time"
 
 	m "github.com/StuHelper/stuhelper-services/moderation"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
-	"os"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func assertNoSeqScan(t *testing.T, label string, raw []byte) {
@@ -45,33 +44,40 @@ func TestTasksAndFeedbackQueriesAvoidSeqScanOnPopulatedTables(t *testing.T) {
 	if dsn == "" {
 		t.Fatal("isolated PostgreSQL DSN required")
 	}
-	cfg, err := pgx.ParseConfig(dsn)
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal("invalid test DSN")
 	}
-	admin := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { admin.Close() })
+	admin, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(admin.Close)
 	random := make([]byte, 6)
 	if _, err := rand.Read(random); err != nil {
 		t.Fatal(err)
 	}
 	name := "query_plan_" + hex.EncodeToString(random)
-	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+name); err != nil {
+	if _, err := admin.Exec(ctx, `CREATE DATABASE `+name); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := admin.Exec(`DROP DATABASE ` + name + ` WITH (FORCE)`); err != nil {
+		if _, err := admin.Exec(context.Background(), `DROP DATABASE `+name+` WITH (FORCE)`); err != nil {
 			t.Error(err)
 		}
 	})
 	local := cfg.Copy()
-	local.Database = name
-	db := stdlib.OpenDB(*local)
-	defer db.Close()
-	if _, err := db.Exec(Schema); err != nil {
+	local.ConnConfig.Database = name
+	pool, err := pgxpool.NewWithConfig(ctx, local)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`
+	defer pool.Close()
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
 		INSERT INTO moderation.tasks(id,owner,content_owner,content_kind,school_id,object_id,kind,state,created_at,next_attempt,lease_until,data)
 		SELECT 'task-'||lpad(i::text,6,'0'),
 		       'user-'||(i%5000),
@@ -110,11 +116,26 @@ func TestTasksAndFeedbackQueriesAvoidSeqScanOnPopulatedTables(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	studentSQL, studentArgs := buildTaskQuery(m.TaskFilter{Owner: "rare-student", Limit: 20}, false, time.Time{})
-	adminQueueSQL, adminQueueArgs := buildTaskQuery(m.TaskFilter{School: "school-1", State: "waiting", Limit: 20, Admin: true}, false, time.Time{})
-	objectHistSQL, objectHistArgs := buildTaskQuery(m.TaskFilter{School: "school-1", ObjectID: "obj-42", Limit: 100, Admin: true}, false, time.Time{})
-	fbAllSQL, fbAllArgs := buildFeedbackListQuery(f.Filter{}, false, time.Time{}, "", 26, time.Now().UTC())
-	fbStateSQL, fbStateArgs := buildFeedbackListQuery(f.Filter{State: "new"}, false, time.Time{}, "", 26, time.Now().UTC())
+	studentSQL, studentArgs, err := buildTaskQuery(m.TaskFilter{Owner: "rare-student", Limit: 20}, false, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminQueueSQL, adminQueueArgs, err := buildTaskQuery(m.TaskFilter{School: "school-1", State: "waiting", Limit: 20, Admin: true}, false, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objectHistSQL, objectHistArgs, err := buildTaskQuery(m.TaskFilter{School: "school-1", ObjectID: "obj-42", Limit: 100, Admin: true}, false, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fbAllSQL, fbAllArgs, err := buildFeedbackListQuery(f.Filter{}, false, time.Time{}, "", 26, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fbStateSQL, fbStateArgs, err := buildFeedbackListQuery(f.Filter{State: "new"}, false, time.Time{}, "", 26, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -129,7 +150,7 @@ func TestTasksAndFeedbackQueriesAvoidSeqScanOnPopulatedTables(t *testing.T) {
 		{"feedback_sender_rate", `SELECT count(*) FROM moderation.feedback WHERE sender=$1 AND received_at>=$2`, []any{"sender-1@example.test", time.Now().UTC().Add(-time.Hour)}},
 	} {
 		var raw []byte
-		if err := db.QueryRow(`EXPLAIN (ANALYZE, FORMAT JSON) `+tc.q, tc.args...).Scan(&raw); err != nil {
+		if err := pool.QueryRow(ctx, `EXPLAIN (ANALYZE, FORMAT JSON) `+tc.q, tc.args...).Scan(&raw); err != nil {
 			t.Fatalf("%s explain failed: %v", tc.name, err)
 		}
 		assertNoSeqScan(t, tc.name, raw)

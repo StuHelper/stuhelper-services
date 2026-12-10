@@ -5,15 +5,17 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"fmt"
-	"github.com/StuHelper/stuhelper-platform/admin"
-	iq "github.com/StuHelper/stuhelper-services/informationquery"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"io/fs"
 	"slices"
 	"strconv"
-	"strings"
+
+	sq "github.com/Masterminds/squirrel"
+	"github.com/StuHelper/stuhelper-platform/admin"
+	"github.com/StuHelper/stuhelper-platform/migrate"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
+	"github.com/StuHelper/stuhelper-services/informationquery/postgres/internal/db"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed migrations/*.sql
@@ -23,101 +25,31 @@ type Repository struct{ Pool *pgxpool.Pool }
 
 // Migrate must run with a separate migration identity.
 func (r Repository) Migrate(ctx context.Context) error {
-	return migrateFromFS(ctx, r.Pool, migrations, "migrations")
+	return MigrateFS(ctx, r.Pool, migrations, "migrations")
 }
 
-// MigrateFS applies ordered SQL migrations from dir, recording each version in
-// information_query.schema_migrations inside its own database transaction.
-func MigrateFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.ReadDirFS, dir string) error {
-	return migrateFromFS(ctx, pool, fsys, dir)
-}
-
-func migrateFromFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.ReadDirFS, dir string) error {
+// MigrateFS applies ordered goose SQL migrations from dir with schema advisory
+// locking and SHA-256 tamper protection.
+func MigrateFS(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, dir string) error {
 	if pool == nil {
 		return iq.ErrUnavailable
 	}
-	entries, err := fsys.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	slices.SortFunc(entries, func(a, b fs.DirEntry) int {
-		return strings.Compare(a.Name(), b.Name())
+	return migrate.Up(ctx, pool, migrate.Options{
+		Schema: "information_query",
+		FS:     fsys,
+		Dir:    dir,
 	})
-	bootTx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	if _, err = bootTx.Exec(ctx, `
-SELECT pg_advisory_xact_lock(hashtext('information_query.schema_migrations'));
-CREATE SCHEMA IF NOT EXISTS information_query;
-REVOKE ALL ON SCHEMA information_query FROM PUBLIC;
-CREATE TABLE IF NOT EXISTS information_query.schema_migrations (
- version text PRIMARY KEY,
- applied_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-REVOKE ALL ON information_query.schema_migrations FROM PUBLIC;
-`); err != nil {
-		_ = bootTx.Rollback(ctx)
-		return err
-	}
-	if err = bootTx.Commit(ctx); err != nil {
-		return err
-	}
-
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
-			continue
-		}
-		version := entry.Name()
-		b, readErr := fs.ReadFile(fsys, dir+"/"+version)
-		if readErr != nil {
-			return readErr
-		}
-		tx, txErr := pool.Begin(ctx)
-		if txErr != nil {
-			return txErr
-		}
-		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('information_query.schema_migrations'))`); err != nil {
-			_ = tx.Rollback(ctx)
-			return err
-		}
-		var applied bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_query.schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
-			_ = tx.Rollback(ctx)
-			return err
-		}
-		if applied {
-			_ = tx.Rollback(ctx)
-			continue
-		}
-		if _, err = tx.Exec(ctx, string(b)); err != nil {
-			_ = tx.Rollback(ctx)
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO information_query.schema_migrations(version) VALUES($1)`, version); err != nil {
-			_ = tx.Rollback(ctx)
-			return err
-		}
-		if err = tx.Commit(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (r Repository) Append(ctx context.Context, a iq.Audit) error {
 	if r.Pool == nil {
 		return iq.ErrUnavailable
 	}
-	_, err := appendAudit(ctx, r.Pool, a)
+	_, err := appendAudit(ctx, db.New(r.Pool), a)
 	return err
 }
 
-type auditWriter interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-func appendAudit(ctx context.Context, db auditWriter, a iq.Audit) (int64, error) {
+func appendAudit(ctx context.Context, queries *db.Queries, a iq.Audit) (int64, error) {
 	a = iq.SanitizeAuditForContext(ctx, a)
 	extra := slices.Clone(a.Scopes)
 	for _, scopes := range a.TargetScopes {
@@ -135,63 +67,45 @@ func appendAudit(ctx context.Context, db auditWriter, a iq.Audit) (int64, error)
 	if err != nil {
 		return 0, err
 	}
-	var id int64
-	err = db.QueryRow(ctx, `WITH entry AS (
-		INSERT INTO information_query.audit(school,group_id,module,body,created_at,target_scopes)
-		VALUES($1,$2,$3,$4,$5,$6) RETURNING id
-	), scopes AS (
-		INSERT INTO information_query.audit_scopes(id,school,group_id,module)
-		SELECT DISTINCT entry.id,s.school,s."group",s.module FROM entry
-		CROSS JOIN jsonb_to_recordset($7::jsonb) AS s(school text,"group" text,module text)
-		WHERE (s.school,s."group",s.module) <> ($1,$2,$3)
-	)
-	SELECT id FROM entry`, a.Scope.School, a.Scope.Group, a.Scope.Module, body, a.CreatedAt, targets, scopes).Scan(&id)
-	return id, err
+	return queries.AppendAudit(ctx, db.AppendAuditParams{
+		School:       a.Scope.School,
+		GroupID:      a.Scope.Group,
+		Module:       a.Scope.Module,
+		Body:         body,
+		CreatedAt:    pgtype.Timestamptz{Time: a.CreatedAt.UTC(), Valid: true},
+		TargetScopes: targets,
+		Column7:      scopes,
+	})
 }
 
-func (r Repository) Read(ctx context.Context, f iq.AuditFilter) (out iq.AuditPage, err error) {
-	if r.Pool == nil {
-		return out, iq.ErrUnavailable
-	}
-	if f.Limit < 1 || f.Limit > 100 {
-		return out, iq.ErrInvalid
-	}
-	conds := make([]string, 0, 4)
-	args := make([]any, 0, 5)
-	add := func(expr string, val any) {
-		args = append(args, val)
-		conds = append(conds, fmt.Sprintf(expr, len(args)))
-	}
+func buildAuditConditions(f iq.AuditFilter) (sq.And, error) {
+	conds := sq.And{}
 	if f.After != "" {
-		after, e := strconv.ParseInt(f.After, 10, 64)
-		if e != nil {
-			return out, e
+		after, err := strconv.ParseInt(f.After, 10, 64)
+		if err != nil {
+			return nil, err
 		}
-		add("id < $%d", after)
+		conds = append(conds, sq.Lt{"id": after})
 	}
 	if f.Scope.School != "*" {
-		add("school = $%d", f.Scope.School)
+		conds = append(conds, sq.Eq{"school": f.Scope.School})
 	}
 	if f.Scope.Group != "*" {
-		add("group_id = $%d", f.Scope.Group)
+		conds = append(conds, sq.Eq{"group_id": f.Scope.Group})
 	}
 	if f.Scope.Module != "*" {
-		add("module = $%d", f.Scope.Module)
+		conds = append(conds, sq.Eq{"module": f.Scope.Module})
 	}
-	metadata := []string{}
-	addMetadata := func(expr string, value any) {
-		args = append(args, value)
-		metadata = append(metadata, fmt.Sprintf(expr, len(args)))
-	}
+	metadata := sq.And{}
 	if f.Actor != "" {
-		addMetadata("body->>'actor' = $%d", f.Actor)
+		metadata = append(metadata, sq.Expr("a.body->>'actor' = ?", f.Actor))
 	}
 	if f.Target != "" {
-		targetJSON, e := json.Marshal([]string{f.Target})
-		if e != nil {
-			return out, e
+		targetJSON, err := json.Marshal([]string{f.Target})
+		if err != nil {
+			return nil, err
 		}
-		addMetadata("(body->'targets') @> $%d::jsonb", string(targetJSON))
+		metadata = append(metadata, sq.Expr("(a.body->'targets') @> ?::jsonb", string(targetJSON)))
 		if f.Scope != admin.Global {
 			// A target filter must have the same visibility as the returned target.
 			required := map[string]string{}
@@ -206,43 +120,88 @@ func (r Repository) Read(ctx context.Context, f iq.AuditFilter) (out iq.AuditPag
 			}
 			tuple, err := json.Marshal([]map[string]string{required})
 			if err != nil {
-				return out, err
+				return nil, err
 			}
-			args = append(args, f.Target, string(tuple))
-			metadata = append(metadata, fmt.Sprintf("COALESCE(NULLIF(a.target_scopes->($%d::text), '[]'::jsonb),jsonb_build_array(a.body->'scope')) @> $%d::jsonb", len(args)-1, len(args)))
+			metadata = append(metadata, sq.Expr(
+				"COALESCE(NULLIF(a.target_scopes->(?::text), '[]'::jsonb),jsonb_build_array(a.body->'scope')) @> ?::jsonb",
+				f.Target,
+				string(tuple),
+			))
 		}
 	}
 	if f.Action != "" {
-		addMetadata("body->>'action' = $%d", f.Action)
+		metadata = append(metadata, sq.Expr("a.body->>'action' = ?", f.Action))
 	}
 	if f.Result != "" {
-		addMetadata("body->>'result' = $%d", f.Result)
+		metadata = append(metadata, sq.Expr("a.body->>'result' = ?", f.Result))
 	}
 	if f.Channel != "" {
-		addMetadata("body->>'channel' = $%d", f.Channel)
+		metadata = append(metadata, sq.Expr("a.body->>'channel' = ?", f.Channel))
 	}
 	if f.CreatedFrom != nil {
-		addMetadata("created_at >= $%d", f.CreatedFrom.UTC())
+		metadata = append(metadata, sq.GtOrEq{"a.created_at": f.CreatedFrom.UTC()})
 	}
 	if f.CreatedUntil != nil {
-		addMetadata("created_at <= $%d", f.CreatedUntil.UTC())
+		metadata = append(metadata, sq.LtOrEq{"a.created_at": f.CreatedUntil.UTC()})
 	}
 	if len(metadata) > 0 {
-		conds = append(conds, "id IN (SELECT a.id FROM information_query.audit a WHERE "+strings.Join(metadata, " AND ")+")")
+		sub := sq.Select("a.id").From("information_query.audit a").Where(metadata)
+		conds = append(conds, sq.Expr("id IN (?)", sub))
 	}
-	args = append(args, f.Limit+1)
-	limit := fmt.Sprintf(" ORDER BY id DESC LIMIT $%d", len(args))
-	where := ""
-	if len(conds) > 0 {
-		where = " WHERE " + strings.Join(conds, " AND ")
+	return conds, nil
+}
+
+func (r Repository) Read(ctx context.Context, f iq.AuditFilter) (out iq.AuditPage, err error) {
+	if r.Pool == nil {
+		return out, iq.ErrUnavailable
 	}
-	query := `SELECT id,body,target_scopes FROM information_query.audit` + where + limit
-	if f.Scope != admin.Global {
+	if f.Limit < 1 || f.Limit > 100 {
+		return out, iq.ErrInvalid
+	}
+	conds, err := buildAuditConditions(f)
+	if err != nil {
+		return out, err
+	}
+	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
+	limit := uint64(f.Limit + 1)
+
+	var query string
+	var args []any
+	if f.Scope == admin.Global {
+		b := psql.Select("id", "body", "target_scopes").
+			From("information_query.audit").
+			OrderBy("id DESC").
+			Limit(limit)
+		if len(conds) > 0 {
+			b = b.Where(conds)
+		}
+		query, args, err = b.ToSql()
+	} else {
 		// Cap each ordered input before merging. An audit may match multiple observed scopes.
-		base := `SELECT id FROM information_query.audit` + where + limit
-		extra := `SELECT DISTINCT id FROM information_query.audit_scopes` + where + limit
-		query = `WITH page AS ((` + base + `) UNION (` + extra + `)` + limit + `)
-			SELECT a.id,a.body,a.target_scopes FROM page JOIN information_query.audit a USING(id) ORDER BY a.id DESC`
+		base := sq.Select("id").From("information_query.audit").OrderBy("id DESC").Limit(limit)
+		extra := sq.Select("id").Distinct().From("information_query.audit_scopes").OrderBy("id DESC").Limit(limit)
+		if len(conds) > 0 {
+			base = base.Where(conds)
+			extra = extra.Where(conds)
+		}
+		cte := sq.ConcatExpr(
+			"WITH page AS ((",
+			base,
+			") UNION (",
+			extra,
+			") ORDER BY id DESC LIMIT ",
+			strconv.FormatUint(limit, 10),
+			")",
+		)
+		outer := psql.Select("a.id", "a.body", "a.target_scopes").
+			PrefixExpr(cte).
+			From("page").
+			Join("information_query.audit a USING (id)").
+			OrderBy("a.id DESC")
+		query, args, err = outer.ToSql()
+	}
+	if err != nil {
+		return out, err
 	}
 	rows, err := r.Pool.Query(ctx, query, args...)
 	if err != nil {

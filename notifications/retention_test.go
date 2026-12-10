@@ -62,7 +62,7 @@ func TestRetentionBoundariesAfterPublishedSchemaMigration(t *testing.T) {
 	})
 	f.now = now
 	ctx := context.Background()
-	service, err := n.New(&postgres.Repository{DB: f.runtime}, f.src, n.Config{
+	service, err := n.New(&postgres.Repository{Pool: f.runtimePool}, f.src, n.Config{
 		ReadRetention: n.DefaultReadRetention, UnreadRetention: n.DefaultUnreadRetention,
 		AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second,
 	}, func() time.Time { return f.now })

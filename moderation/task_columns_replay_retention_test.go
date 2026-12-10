@@ -110,7 +110,7 @@ func TestSaveTaskSyncsColumnsReplayPreservesCanAppealAndExpiredKeyDoesNotCollide
 	if err = repo.ConfirmOutbox(ctx, confirmedID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = migration.Exec(`UPDATE moderation.outbox SET sent_at=$1 WHERE id=$2`, now, confirmedID); err != nil {
+	if _, err = migration.Exec(`UPDATE moderation.outbox_events SET sent_at=$1 WHERE payload->>'id'=$2`, now, confirmedID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,8 +122,8 @@ func TestSaveTaskSyncsColumnsReplayPreservesCanAppealAndExpiredKeyDoesNotCollide
 	var replayCount, limitCount, confirmedRemaining, unconfirmedRemaining, auditRemaining int
 	_ = migration.QueryRow(`SELECT count(*) FROM moderation.replays`).Scan(&replayCount)
 	_ = migration.QueryRow(`SELECT count(*) FROM moderation.submission_limits`).Scan(&limitCount)
-	_ = migration.QueryRow(`SELECT count(*) FROM moderation.outbox WHERE id=$1`, confirmedID).Scan(&confirmedRemaining)
-	_ = migration.QueryRow(`SELECT count(*) FROM moderation.outbox WHERE sent_at IS NULL`).Scan(&unconfirmedRemaining)
+	_ = migration.QueryRow(`SELECT count(*) FROM moderation.outbox_events WHERE payload->>'id'=$1`, confirmedID).Scan(&confirmedRemaining)
+	_ = migration.QueryRow(`SELECT count(*) FROM moderation.outbox_events WHERE status='pending'`).Scan(&unconfirmedRemaining)
 	_ = migration.QueryRow(`SELECT count(*) FROM moderation.audit`).Scan(&auditRemaining)
 	if replayCount != 0 || limitCount != 0 || confirmedRemaining != 0 || unconfirmedRemaining == 0 || auditRemaining == 0 {
 		t.Fatalf("unexpected +91d retention counts: replays=%d limits=%d confirmed=%d unconfirmed=%d audit=%d", replayCount, limitCount, confirmedRemaining, unconfirmedRemaining, auditRemaining)
@@ -193,7 +193,7 @@ func TestAuditRetentionValidatesArguments(t *testing.T) {
 		limit  any
 	}{{nil, 1}, {time.Now().UTC(), 1}, {time.Now().UTC().AddDate(-2, 0, 0), nil}} {
 		var n int
-		err := repo.DB.QueryRow("SELECT moderation.cleanup_task_audit($1,$2)", tc.cutoff, tc.limit).Scan(&n)
+		err := repo.Pool.QueryRow(context.Background(), "SELECT moderation.cleanup_task_audit($1,$2)", tc.cutoff, tc.limit).Scan(&n)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "22023" {
 			t.Fatal("expected invalid argument", err)

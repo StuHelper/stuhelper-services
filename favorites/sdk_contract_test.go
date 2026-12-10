@@ -209,14 +209,20 @@ func TestOutboxLagRetainsEnvelopeTimeAfterMigration(t *testing.T) {
 	x := setup(t)
 	ctx := context.Background()
 	at := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
-	if _, err := x.db.Exec(`ALTER TABLE favorites.outbox DROP COLUMN created_at`); err != nil {
+	if _, err := x.db.Exec(`DROP TABLE favorites.outbox_events; CREATE TABLE favorites.outbox(id text PRIMARY KEY, data jsonb NOT NULL, seq bigint GENERATED ALWAYS AS IDENTITY UNIQUE, sent_at timestamptz)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := x.db.Exec(`INSERT INTO favorites.outbox(id,data) VALUES('old',jsonb_build_object('time',$1::timestamptz))`, at); err != nil {
 		t.Fatal(err)
 	}
+	if err := x.reapplyMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.db.Exec(`DO $$ BEGIN EXECUTE format('GRANT SELECT, INSERT, UPDATE ON favorites.outbox_events TO %I', current_database() || '_runtime'); END $$`); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
-		if err := postgres.Migrate(ctx, x.db); err != nil {
+		if err := postgres.Migrate(ctx, x.adminPool); err != nil {
 			t.Fatal(err)
 		}
 		lag, err := x.s.OutboxLag(ctx)

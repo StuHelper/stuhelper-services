@@ -5,6 +5,8 @@ import (
 	"errors"
 	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
 	pg "github.com/StuHelper/stuhelper-services/moderation/postgres"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"io"
 	"strings"
 	"sync"
@@ -64,7 +66,7 @@ func TestFeedbackConcurrentIngestAuthorizationAndAudit(t *testing.T) {
 	clock := time.Now().UTC()
 	access := &feedbackAccess{}
 	blobs := &feedbackBlobs{values: map[string][]byte{}}
-	s := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: access, Blobs: blobs, Now: func() time.Time { return clock }}
+	s := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: access, Blobs: blobs, Now: func() time.Time { return clock }}
 	ctx := context.Background()
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -133,7 +135,7 @@ func TestFeedbackReplyUnknownIsNeverResentAndRetentionDeletesMaterials(t *testin
 	clock := time.Now().UTC().Truncate(time.Microsecond)
 	blobs := &feedbackBlobs{values: map[string][]byte{}}
 	sender := &feedbackSender{state: "unknown"}
-	s := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: &feedbackAccess{}, Blobs: blobs, Sender: sender, Now: func() time.Time { return clock }}
+	s := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: &feedbackAccess{}, Blobs: blobs, Sender: sender, Now: func() time.Time { return clock }}
 	ctx := context.Background()
 	v, e := s.Ingest(ctx, feedbackInput("reply"))
 	if e != nil {
@@ -184,7 +186,7 @@ func TestFeedbackReplyUnknownIsNeverResentAndRetentionDeletesMaterials(t *testin
 func TestFeedbackRateCapacityAndCursor(t *testing.T) {
 	repo, migration := database(t)
 	clock := time.Now().UTC()
-	s := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}, Now: func() time.Time { return clock }}
+	s := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}, Now: func() time.Time { return clock }}
 	ctx := context.Background()
 	for i := 0; i < 20; i++ {
 		v := feedbackInput(string(rune('a' + i)))
@@ -206,7 +208,7 @@ func TestFeedbackRateCapacityAndCursor(t *testing.T) {
 	if _, e := s.Ingest(ctx, in); !errors.Is(e, f.ErrLimit) {
 		t.Fatal(e)
 	}
-	cursor := &pg.FeedbackRepository{DB: repo.DB}
+	cursor := &pg.FeedbackRepository{Pool: repo.Pool}
 	if e := cursor.Advance(ctx, "mailbox", 5, 99); e != nil {
 		t.Fatal(e)
 	}
@@ -224,7 +226,7 @@ func TestFeedbackRateCapacityAndCursor(t *testing.T) {
 func TestFeedbackLeapDayRetentionMatchesDatabaseCalendarMonths(t *testing.T) {
 	repo, _ := database(t)
 	clock := time.Date(2028, 2, 29, 12, 30, 0, 0, time.UTC)
-	svc := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}, Now: func() time.Time { return clock }}
+	svc := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}, Now: func() time.Time { return clock }}
 	ctx := context.Background()
 	v, e := svc.Ingest(ctx, feedbackInput("leap-day"))
 	if e != nil {
@@ -246,19 +248,26 @@ func TestFeedbackLeapDayRetentionMatchesDatabaseCalendarMonths(t *testing.T) {
 		t.Fatal(e)
 	}
 	var count int
-	if e = repo.DB.QueryRow(`SELECT count(*) FROM moderation.feedback`).Scan(&count); e != nil || count != 0 {
+	if e = repo.Pool.QueryRow(ctx, `SELECT count(*) FROM moderation.feedback`).Scan(&count); e != nil || count != 0 {
 		t.Fatal(count, e)
 	}
 }
 
 func TestFeedbackRetentionUsesUTCRegardlessOfDatabaseTimezone(t *testing.T) {
 	repo, _ := database(t)
-	repo.DB.SetMaxOpenConns(1)
-	if _, e := repo.DB.Exec("SET TIME ZONE 'Asia/Shanghai'"); e != nil {
+	cfg := repo.Pool.Config().Copy()
+	cfg.MaxConns = 1
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET TIME ZONE 'Asia/Shanghai'")
+		return err
+	}
+	tzPool, e := pgxpool.NewWithConfig(context.Background(), cfg)
+	if e != nil {
 		t.Fatal(e)
 	}
+	defer tzPool.Close()
 	clock := time.Date(2028, 2, 28, 16, 30, 0, 0, time.UTC)
-	repository := &pg.FeedbackRepository{DB: repo.DB}
+	repository := &pg.FeedbackRepository{Pool: tzPool}
 	svc := &f.Service{Repo: repository, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}, Now: func() time.Time { return clock }}
 	ctx := context.Background()
 	v, e := svc.Ingest(ctx, feedbackInput("timezone"))

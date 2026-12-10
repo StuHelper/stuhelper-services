@@ -208,10 +208,11 @@ func TestFoldersDefaultPinnedDeterministicOrderResetNameAndKindCounts(t *testing
 	`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, legacyDB); err != nil {
+	legacyPool := openPoolDSN(t, dsn+" dbname="+legacyName)
+	if err := postgres.Migrate(ctx, legacyPool); err != nil {
 		t.Fatal("incremental migrate failed on legacy folders table", err)
 	}
-	legacySvc := &f.Service{Repo: &postgres.Repository{DB: legacyDB}, Source: x.source}
+	legacySvc := &f.Service{Repo: &postgres.Repository{Pool: legacyPool}, Source: x.source}
 	legacyFolders, err := legacySvc.ListFolders(ctx, "legacy", "", 10)
 	if err != nil || len(legacyFolders.Items) != 1 || !legacyFolders.Items[0].Default {
 		t.Fatal(legacyFolders, err)

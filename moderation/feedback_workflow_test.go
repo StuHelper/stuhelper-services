@@ -31,7 +31,7 @@ func TestFeedbackUpdateReceiptDoesNotDiscloseMailboxDetails(t *testing.T) {
 	repo, migration := database(t)
 	ctx := context.Background()
 	svc := &f.Service{
-		Repo: &pg.FeedbackRepository{DB: repo.DB},
+		Repo: &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: mailboxRoles{
 			"manager": {"moderation.feedback.manage": true},
 			"reader":  {"moderation.feedback.read": true},
@@ -132,9 +132,7 @@ func TestFeedbackUpdateReceiptDoesNotDiscloseMailboxDetails(t *testing.T) {
 	if _, err := migration.Exec(`UPDATE moderation.feedback_receipts SET data=$1 WHERE key=$2`, string(legacyData), key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migration.Exec(pg.Schema); err != nil {
-		t.Fatal(err)
-	}
+	reapplyModerationMigrations(t, migration)
 	assertStoredReceipt()
 	got = call("manager", http.MethodPatch, "manage-update", string(update))
 	if got.Code != http.StatusOK {
@@ -159,7 +157,7 @@ func (multiOperatorFeedbackAccess) Check(_ context.Context, actor, action string
 func TestFeedbackUpdateRequiresVerifiedTaskBeforeLinking(t *testing.T) {
 	repo, _ := database(t)
 	ctx := t.Context()
-	svc := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: multiOperatorFeedbackAccess{}}
+	svc := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: multiOperatorFeedbackAccess{}}
 	message, err := svc.Ingest(ctx, f.Input{Message: f.Message{
 		Dedupe: f.Digest("feedback-related-task"), Sender: "sender@example.test", Subject: "Feedback", Body: "Synthetic message", Bytes: 24,
 	}})
@@ -185,7 +183,7 @@ func TestFeedbackHTTPHandlerAssignmentRelatedLinksAndSpamReplyGuard(t *testing.T
 	relatedTask := "task-123"
 	relatedObj := "review-42"
 	svc := &f.Service{
-		Repo:   &pg.FeedbackRepository{DB: repo.DB},
+		Repo:   &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: multiOperatorFeedbackAccess{},
 		Blobs:  blobs,
 		Sender: sender,

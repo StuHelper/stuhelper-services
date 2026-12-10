@@ -52,7 +52,7 @@ func TestOutboxCommitNotificationAndRollback(t *testing.T) {
 		t.Fatalf("rollback notification: %v", err)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM moderation.outbox`).Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRow(`SELECT count(*) FROM moderation.outbox_events`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("rollback leaked: %d %v", count, err)
 	}
 	if err := publish("commit", false); err != nil {
@@ -167,7 +167,7 @@ func TestDecisionOutboxFailureRollsBackDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`CREATE FUNCTION moderation.fail_outbox() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic'; END$$; CREATE TRIGGER fail_outbox BEFORE INSERT ON moderation.outbox FOR EACH ROW EXECUTE FUNCTION moderation.fail_outbox()`)
+	_, err = db.Exec(`CREATE FUNCTION moderation.fail_outbox() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic'; END$$; CREATE TRIGGER fail_outbox BEFORE INSERT ON moderation.outbox_events FOR EACH ROW EXECUTE FUNCTION moderation.fail_outbox()`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestDecisionOutboxFailureRollsBackDecision(t *testing.T) {
 	if err != nil || len(events) != 1 || events[0].Type != "moderation.submitted.v1" {
 		t.Fatal("result escaped rollback", events, err)
 	}
-	_, err = db.Exec(`DROP TRIGGER fail_outbox ON moderation.outbox`)
+	_, err = db.Exec(`DROP TRIGGER fail_outbox ON moderation.outbox_events`)
 	if err != nil {
 		t.Fatal(err)
 	}

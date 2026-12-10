@@ -2,79 +2,99 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"time"
 
 	s "github.com/StuHelper/stuhelper-services/search"
 	"github.com/StuHelper/stuhelper-services/search/internal/activityday"
+	"github.com/StuHelper/stuhelper-services/search/postgres/internal/db"
 )
 
-func putActivity(ctx context.Context, tx *sql.Tx, d s.ActivitySnapshot, equal bool) error {
+func putActivity(ctx context.Context, q *db.Queries, d s.ActivitySnapshot, equal bool) error {
 	b, e := json.Marshal(d)
 	if e != nil {
 		return e
 	}
-	_, e = tx.ExecContext(ctx, `INSERT INTO search.activities(source,id,kind,object_id,day,revision,data) VALUES($1,$2,$3,$4,$5,$6,$7)
- ON CONFLICT(source,id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data
- WHERE search.activities.revision<EXCLUDED.revision OR ($8 AND search.activities.revision=EXCLUDED.revision)`, d.Source, d.ID, d.Target.Kind, d.Target.ID, d.Day, d.Revision, b, equal)
-	return e
+	return q.UpsertActivity(ctx, db.UpsertActivityParams{
+		Source:   d.Source,
+		ID:       d.ID,
+		Kind:     d.Target.Kind,
+		ObjectID: d.Target.ID,
+		Column5:  d.Day,
+		Revision: d.Revision,
+		Data:     b,
+		Column8:  equal,
+	})
 }
+
 func (r *Repository) ApplyActivity(ctx context.Context, event s.ActivityEvent, digest string) error {
-	return r.withInboxTx(ctx, event.Source, event.Type, event.ID, digest, event, func(tx *sql.Tx) error {
+	return r.withInboxTx(ctx, event.Source, event.Type, event.ID, digest, event, func(q *db.Queries) error {
 		if event.Type == s.LegacyActivityEventType {
 			// A legacy UTC snapshot may share a key with a different Beijing day bucket.
 			return nil
 		}
-		return putActivity(ctx, tx, event.Data, false)
+		return putActivity(ctx, q, event.Data, false)
 	})
 }
+
 func (r *Repository) Activities(ctx context.Context, f s.ActivityFilter) ([]s.ActivitySnapshot, error) {
+	if r == nil || r.Pool == nil {
+		return nil, s.ErrUnavailable
+	}
 	afterSource, afterID, ok := splitAfter(f.After)
 	if !ok || f.Limit < 1 || f.Limit > 500 || !validDBString(f.Kind) || !validDBString(f.After) {
 		return nil, s.ErrInput
 	}
-	var ready bool
-	if e := r.DB.QueryRowContext(ctx, "SELECT ready FROM search.state WHERE id").Scan(&ready); e != nil {
+	q := db.New(r.Pool)
+	ready, e := q.IsReady(ctx)
+	if e != nil {
 		return nil, safe(e)
 	}
 	if !ready {
 		return nil, s.ErrIndexBuilding
 	}
-	var rows *sql.Rows
-	var e error
 	excluded := f.ExcludeSources
 	if excluded == nil {
 		excluded = []string{}
 	}
 	firstDay, afterLastDay := activityday.Date(f.From), activityday.Date(f.To)
+	var rows [][]byte
 	if f.AfterDay == "" {
-		rows, e = r.DB.QueryContext(ctx, `SELECT data FROM search.activities WHERE kind=$1 AND day>=$2::date AND day<$3::date AND (source COLLATE "C", id COLLATE "C") > ($4 COLLATE "C", $5 COLLATE "C") AND (data->>'visible')::boolean AND NOT (source=ANY($7::text[])) ORDER BY source COLLATE "C", id COLLATE "C" LIMIT $6`, f.Kind, firstDay, afterLastDay, afterSource, afterID, f.Limit, excluded)
+		rows, e = q.ListActivitiesBySource(ctx, db.ListActivitiesBySourceParams{
+			Kind:    f.Kind,
+			Column2: firstDay,
+			Column3: afterLastDay,
+			Column4: afterSource,
+			Column5: afterID,
+			Limit:   int32(f.Limit),
+			Column7: excluded,
+		})
 	} else {
 		day, err := time.Parse(time.DateOnly, f.AfterDay)
 		if err != nil || day.Format(time.DateOnly) != f.AfterDay || f.AfterDay < firstDay || f.AfterDay >= afterLastDay {
 			return nil, s.ErrInput
 		}
-		rows, e = r.DB.QueryContext(ctx, `SELECT data FROM search.activities
- WHERE kind=$1 AND day >= $2::date AND day < $3::date AND (data->>'visible')::boolean
- AND (day,source COLLATE "C",id COLLATE "C") > ($4::date,$5 COLLATE "C",$6 COLLATE "C")
- AND NOT (source=ANY($8::text[])) ORDER BY day,source COLLATE "C",id COLLATE "C" LIMIT $7`, f.Kind, firstDay, afterLastDay, f.AfterDay, afterSource, afterID, f.Limit, excluded)
+		rows, e = q.ListActivitiesByDay(ctx, db.ListActivitiesByDayParams{
+			Kind:    f.Kind,
+			Column2: firstDay,
+			Column3: afterLastDay,
+			Column4: f.AfterDay,
+			Column5: afterSource,
+			Column6: afterID,
+			Limit:   int32(f.Limit),
+			Column8: excluded,
+		})
 	}
 	if e != nil {
 		return nil, safe(e)
 	}
-	defer rows.Close()
-	out := []s.ActivitySnapshot{}
-	for rows.Next() {
-		var b []byte
-		if e = rows.Scan(&b); e != nil {
-			return nil, safe(e)
-		}
+	out := make([]s.ActivitySnapshot, 0, len(rows))
+	for _, b := range rows {
 		var d s.ActivitySnapshot
 		if e = json.Unmarshal(b, &d); e != nil {
 			return nil, s.ErrUnavailable
 		}
 		out = append(out, d)
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
