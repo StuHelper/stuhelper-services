@@ -92,9 +92,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if okRev {
-					transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+					if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 						return h.Service.ListFolders(ctx, owner, after, limit)
-					})
+					}); err != nil {
+						failure(w, err)
+					}
 					return
 				}
 			}
@@ -121,9 +123,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if okRev {
-					transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+					if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 						return h.Service.List(ctx, owner, filter)
-					})
+					}); err != nil {
+						failure(w, err)
+					}
 					return
 				}
 			}

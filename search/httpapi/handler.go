@@ -88,9 +88,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if params.Cursor == "" && params.Limit >= 1 && params.Limit <= 100 && params.Query != "" && len(params.Query) <= 200 && (params.Sort == "" || params.Sort == "relevance" || params.Sort == "recent") && (params.Kind == "" || params.Kind == "school" || params.Kind == "course" || params.Kind == "teacher" || params.Kind == "review" || params.Kind == "resource") {
 			if rev, okRev, revErr := h.Service.IndexRevision(r.Context()); revErr == nil && okRev {
-				transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+				if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 					return h.Service.SearchWithParams(r.Context(), user, params)
-				})
+				}); err != nil {
+					fail(w, r, err)
+				}
 				return
 			}
 		}

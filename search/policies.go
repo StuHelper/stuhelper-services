@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"hash"
 	"strconv"
 	"time"
 
@@ -115,46 +116,85 @@ func (s *Service) IndexRevision(ctx context.Context) (string, bool, error) {
 	return reader.IndexRevision(ctx)
 }
 
+func writeLenPrefixedField(h hash.Hash, s string) {
+	_, _ = h.Write([]byte(strconv.Itoa(len(s))))
+	_, _ = h.Write([]byte{':'})
+	_, _ = h.Write([]byte(s))
+	_, _ = h.Write([]byte{';'})
+}
+
+func writeLenPrefixedSlice(h hash.Hash, values []string) {
+	_, _ = h.Write([]byte(strconv.Itoa(len(values))))
+	_, _ = h.Write([]byte{'['})
+	for _, v := range values {
+		writeLenPrefixedField(h, v)
+	}
+	_, _ = h.Write([]byte{']'})
+}
+
+func writePopularItemDigest(h hash.Hash, it Item) {
+	writeLenPrefixedField(h, it.Target.Source)
+	writeLenPrefixedField(h, it.Target.Kind)
+	writeLenPrefixedField(h, it.Target.ID)
+	writeLenPrefixedField(h, it.Title)
+	writeLenPrefixedField(h, it.SchoolID)
+	writeLenPrefixedField(h, it.Code)
+	writeLenPrefixedField(h, it.EnglishName)
+	writeLenPrefixedField(h, it.CourseID)
+	writeLenPrefixedSlice(h, it.FormerCodes)
+	writeLenPrefixedSlice(h, it.FormerNames)
+	writeLenPrefixedSlice(h, it.TeacherIDs)
+	if it.At != nil {
+		writeLenPrefixedField(h, "1:"+strconv.FormatInt(it.At.UTC().UnixNano(), 10))
+	} else {
+		writeLenPrefixedField(h, "0")
+	}
+}
+
 // PopularEncoded serves GET /api/v1/search/popular through the L3 ReadThroughCache
 // after executing live per-viewer authorization so revoked items never leak while
-// repeated conditional requests skip re-encoding and ranking work.
+// repeated conditional requests skip ranking persistence, cursor sealing, and JSON encoding.
 func (s *Service) PopularEncoded(ctx context.Context, user string, params PopularParams) (transport.EncodedPayload, error) {
 	ttl, err := s.popularCacheTTLDuration(ctx)
 	if err != nil {
 		return transport.EncodedPayload{}, err
 	}
-	page, err := s.PopularWithParams(ctx, user, params)
+	resolved, err := s.resolvePopularPage(ctx, user, params)
 	if err != nil {
 		return transport.EncodedPayload{}, err
 	}
 	h := sha256.New()
-	_, _ = h.Write([]byte(strconv.Itoa(page.WindowDays)))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(page.NextCursor))
-	for _, it := range page.Items {
-		_, _ = h.Write([]byte{0})
-		_, _ = h.Write([]byte(it.Target.Source))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.Target.Kind))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.Target.ID))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.Title))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.SchoolID))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.Code))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.EnglishName))
-		_, _ = h.Write([]byte{1})
-		_, _ = h.Write([]byte(it.CourseID))
-		if it.At != nil {
-			_, _ = h.Write([]byte{1})
-			_, _ = h.Write([]byte(strconv.FormatInt(it.At.UnixNano(), 10)))
+	writeLenPrefixedField(h, user)
+	writeLenPrefixedField(h, resolved.scope)
+	writeLenPrefixedField(h, strconv.Itoa(resolved.windowDays))
+	writeLenPrefixedField(h, resolved.snapshot)
+	writeLenPrefixedField(h, strconv.Itoa(resolved.offset))
+	if resolved.offset < len(resolved.targets) {
+		writeLenPrefixedField(h, "more")
+		// Include tail targets so ranking changes beyond the first page rotate the cached snapshot cursor.
+		_, _ = h.Write([]byte(strconv.Itoa(len(resolved.targets) - resolved.offset)))
+		_, _ = h.Write([]byte{'('})
+		for _, t := range resolved.targets[resolved.offset:] {
+			writeLenPrefixedField(h, t.Source)
+			writeLenPrefixedField(h, t.Kind)
+			writeLenPrefixedField(h, t.ID)
 		}
+		_, _ = h.Write([]byte{')'})
+	} else {
+		writeLenPrefixedField(h, "end")
 	}
+	_, _ = h.Write([]byte(strconv.Itoa(len(resolved.items))))
+	_, _ = h.Write([]byte{'{'})
+	for _, it := range resolved.items {
+		writePopularItemDigest(h, it)
+	}
+	_, _ = h.Write([]byte{'}'})
 	sig := hex.EncodeToString(h.Sum(nil)[:16])
-	return s.popularEncodedCache(ttl).Get(ctx, sig, func(context.Context) (transport.EncodedPayload, error) {
+	return s.popularEncodedCache(ttl).Get(ctx, sig, func(loadCtx context.Context) (transport.EncodedPayload, error) {
+		page, err := s.finalizePopularPage(loadCtx, user, resolved)
+		if err != nil {
+			return transport.EncodedPayload{}, err
+		}
 		payload, err := transport.EncodeJSONPayload(sig, page)
 		if err != nil {
 			return transport.EncodedPayload{}, ErrUnavailable

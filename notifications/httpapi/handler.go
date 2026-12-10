@@ -110,18 +110,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if okRev {
-				var loadErr error
-				ew := &conditionalErrorWriter{ResponseWriter: w, loadErr: &loadErr}
-				transport.RespondConditionalRevision(ew, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
-					res, err := h.Service.ListFiltered(ctx, owner, lq)
-					loadErr = err
-					return res, err
-				})
-				if loadErr != nil {
-					w.Header().Del("ETag")
-					w.Header().Del("Vary")
-					w.Header().Set("Cache-Control", "no-store")
-					failure(w, loadErr)
+				if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+					return h.Service.ListFiltered(ctx, owner, lq)
+				}); err != nil {
+					failure(w, err)
 				}
 				return
 			}
@@ -138,18 +130,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if okRev {
-			var loadErr error
-			ew := &conditionalErrorWriter{ResponseWriter: w, loadErr: &loadErr}
-			transport.RespondConditionalRevision(ew, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
-				res, err := h.Service.UnreadSummary(ctx, owner)
-				loadErr = err
-				return res, err
-			})
-			if loadErr != nil {
-				w.Header().Del("ETag")
-				w.Header().Del("Vary")
-				w.Header().Set("Cache-Control", "no-store")
-				failure(w, loadErr)
+			if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+				return h.Service.UnreadSummary(ctx, owner)
+			}); err != nil {
+				failure(w, err)
 			}
 			return
 		}
@@ -165,18 +149,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if okRev {
-			var loadErr error
-			ew := &conditionalErrorWriter{ResponseWriter: w, loadErr: &loadErr}
-			transport.RespondConditionalRevision(ew, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
-				res, err := h.Service.Preferences(ctx, owner)
-				loadErr = err
-				return res, err
-			})
-			if loadErr != nil {
-				w.Header().Del("ETag")
-				w.Header().Del("Vary")
-				w.Header().Set("Cache-Control", "no-store")
-				failure(w, loadErr)
+			if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
+				return h.Service.Preferences(ctx, owner)
+			}); err != nil {
+				failure(w, err)
 			}
 			return
 		}
@@ -377,23 +353,4 @@ func singleItemPath(path string) bool {
 	default:
 		return true
 	}
-}
-
-type conditionalErrorWriter struct {
-	http.ResponseWriter
-	loadErr *error
-}
-
-func (w *conditionalErrorWriter) WriteHeader(code int) {
-	if *w.loadErr != nil {
-		return
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *conditionalErrorWriter) Write(p []byte) (int, error) {
-	if *w.loadErr != nil {
-		return len(p), nil
-	}
-	return w.ResponseWriter.Write(p)
 }
