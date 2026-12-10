@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	m "github.com/StuHelper/stuhelper-services/moderation"
-	"github.com/StuHelper/stuhelper-services/moderation/postgres"
 )
 
 func TestEffectivePolicyAndAdminInitiatedReviewAreScoped(t *testing.T) {
@@ -110,9 +109,7 @@ func TestResourcePolicyCanOnlyConfigureBlockedTerms(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := migration.Exec(postgres.Schema); err != nil {
-			t.Fatal(err)
-		}
+		reapplyModerationMigrations(t, migration)
 	}
 	stored, err = s.GetPolicy(ctx, admin, "school", "resource")
 	if err != nil || stored.Effective.Mode != "pending" || stored.Effective.Revision != 4 {

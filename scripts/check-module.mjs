@@ -79,7 +79,8 @@ function checkSearchImports() {
     encoding: 'utf8',
   }).trim().split(/\n(?=\{)/).map(chunk => JSON.parse(chunk));
   for (const pkg of packages) {
-    if (pkg.ImportPath === 'github.com/StuHelper/stuhelper-services/search/postgres') continue;
+    if (pkg.ImportPath === 'github.com/StuHelper/stuhelper-services/search/postgres'
+      || pkg.ImportPath.startsWith('github.com/StuHelper/stuhelper-services/search/postgres/')) continue;
     for (const imp of pkg.Imports ?? []) {
       assert(imp !== 'database/sql' && !imp.startsWith('github.com/jackc/pgx'),
         `Forbidden database import ${imp} in ${pkg.ImportPath}`);

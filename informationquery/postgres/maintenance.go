@@ -2,10 +2,13 @@ package postgres
 
 import (
 	"context"
-	iq "github.com/StuHelper/stuhelper-services/informationquery"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"time"
+
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
+	"github.com/StuHelper/stuhelper-services/informationquery/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Maintenance uses a separate pool with SELECT/DELETE only. Never mount it in HTTP.
@@ -22,7 +25,7 @@ func beginRetention(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('information_query.audit_retention',0))`); err != nil {
+	if err = db.New(tx).AcquireAdvisoryLock(ctx, "information_query.audit_retention"); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err
 	}
@@ -65,24 +68,18 @@ func (m Maintenance) PruneAudit(ctx context.Context, before time.Time, limit int
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
-	result, err := tx.Exec(ctx, `WITH expired AS (
- SELECT a.id FROM information_query.audit a
- WHERE a.created_at < $1
-   AND NOT information_query.audit_is_held(
-    a.id,
-    COALESCE(a.body->>'request_id',''),
-    CASE WHEN jsonb_typeof(a.body->'targets')='array' THEN a.body->'targets' ELSE '[]'::jsonb END
-   )
- ORDER BY a.created_at,a.id LIMIT $2
- ) DELETE FROM information_query.audit a USING expired e WHERE a.id=e.id`, before, limit)
+	defer func() { _ = tx.Rollback(ctx) }()
+	deleted, err := db.New(tx).PruneExpiredAudit(ctx, db.PruneExpiredAuditParams{
+		CreatedAt: pgtype.Timestamptz{Time: before.UTC(), Valid: true},
+		Limit:     int32(limit),
+	})
 	if err != nil {
 		return 0, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	return int(result.RowsAffected()), nil
+	return int(deleted), nil
 }
 
 // PendingStats inspects the oldest unpruned audit timestamp and a bounded expired backlog
@@ -96,18 +93,15 @@ func (m Maintenance) PendingStats(ctx context.Context, before time.Time) (oldest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	var minAt *time.Time
-	var count int
-	err = m.Pool.QueryRow(ctx, `WITH bounded AS (
- SELECT created_at FROM information_query.audit a WHERE created_at < $1 AND NOT information_query.audit_is_held(
-    a.id,COALESCE(a.body->>'request_id',''),CASE WHEN jsonb_typeof(a.body->'targets')='array' THEN a.body->'targets' ELSE '[]'::jsonb END
- ) ORDER BY created_at,id LIMIT $2
- ) SELECT count(*), min(created_at) FROM bounded`, before, maxPendingStatsSample).Scan(&count, &minAt)
+	row, err := db.New(m.Pool).GetPendingAuditStats(ctx, db.GetPendingAuditStatsParams{
+		CreatedAt: pgtype.Timestamptz{Time: before.UTC(), Valid: true},
+		Limit:     maxPendingStatsSample,
+	})
 	if err != nil {
 		return time.Time{}, false, 0, err
 	}
-	if count == 0 || minAt == nil {
+	if row.PendingCount == 0 || !row.OldestAt.Valid {
 		return time.Time{}, false, 0, nil
 	}
-	return minAt.UTC(), true, count, nil
+	return row.OldestAt.Time.UTC(), true, int(row.PendingCount), nil
 }

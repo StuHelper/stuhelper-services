@@ -45,7 +45,7 @@ func TestNotificationNamesAreCurrentBoundedAndNeverPersisted(t *testing.T) {
 	ctx := context.Background()
 	batch := &titleBatch{state: "accessible", name: "合成课程评价标题"}
 	var err error
-	f.s, err = n.New(&postgres.Repository{DB: f.db}, batch, n.Config{ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second}, func() time.Time { return f.now })
+	f.s, err = n.New(&postgres.Repository{Pool: f.adminPool}, batch, n.Config{ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second}, func() time.Time { return f.now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestParentContextCancellationAbortsTargetResolutionWithoutFake200(t *testin
 	parentCtx, cancelParent := context.WithCancel(bg)
 	defer cancelParent()
 	stepResolver := &cancelOnStepResolver{cancelAt: 3, cancelFn: cancelParent}
-	svc, err := n.New(&postgres.Repository{DB: f.db}, stepResolver, n.Config{
+	svc, err := n.New(&postgres.Repository{Pool: f.adminPool}, stepResolver, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,
@@ -174,7 +174,7 @@ func TestParentContextCancellationAbortsTargetResolutionWithoutFake200(t *testin
 	reqCtx, cancelReq := context.WithCancel(bg)
 	defer cancelReq()
 	httpResolver := &cancelOnStepResolver{cancelAt: 1, cancelFn: cancelReq}
-	httpSvc, err := n.New(&postgres.Repository{DB: f.db}, httpResolver, n.Config{
+	httpSvc, err := n.New(&postgres.Repository{Pool: f.adminPool}, httpResolver, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,
@@ -198,7 +198,7 @@ func TestParentContextCancellationAbortsTargetResolutionWithoutFake200(t *testin
 	// 2. BatchResolver: parent cancellation/deadline must propagate error instead of returning 200 unavailable.
 	batchParent, cancelBatchParent := context.WithCancel(bg)
 	defer cancelBatchParent()
-	batchSvc, err := n.New(&postgres.Repository{DB: f.db}, &blockingBatchResolver{cancelParent: cancelBatchParent}, n.Config{
+	batchSvc, err := n.New(&postgres.Repository{Pool: f.adminPool}, &blockingBatchResolver{cancelParent: cancelBatchParent}, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,
@@ -213,7 +213,7 @@ func TestParentContextCancellationAbortsTargetResolutionWithoutFake200(t *testin
 	}
 
 	// 3. Contrast: when parent ctx remains valid and ONLY child ResolveTimeout expires, List degrades to unavailable (200 OK).
-	childTimeoutSvc, err := n.New(&postgres.Repository{DB: f.db}, &blockingBatchResolver{}, n.Config{
+	childTimeoutSvc, err := n.New(&postgres.Repository{Pool: f.adminPool}, &blockingBatchResolver{}, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,
@@ -239,7 +239,7 @@ func TestCommentContextIDAndReasonCodeReadBehavior(t *testing.T) {
 	ctx := context.Background()
 	batch := &titleBatch{state: "accessible", name: "数据结构课程评价", contextID: "review-root-42"}
 	var err error
-	f.s, err = n.New(&postgres.Repository{DB: f.db}, batch, n.Config{ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second}, func() time.Time { return f.now })
+	f.s, err = n.New(&postgres.Repository{Pool: f.adminPool}, batch, n.Config{ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second}, func() time.Time { return f.now })
 	if err != nil {
 		t.Fatal(err)
 	}

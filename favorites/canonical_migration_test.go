@@ -32,10 +32,11 @@ VALUES ('alice','original','course','old-alias','course','Original snapshot','fo
 VALUES('alice','old-key',$1,'{"id":"original","kind":"course","target_id":"old-alias","title":"Original snapshot","folder_id":"folder","revision":3,"created_at":"2026-11-01T00:00:00Z"}')`, requestDigest); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := postgres.Migrate(ctx, x.db); err != nil {
-			t.Fatal(err)
-		}
+	if err := x.reapplyMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.Migrate(ctx, x.adminPool); err != nil {
+		t.Fatal(err)
 	}
 
 	x.source.state.Store(1)
@@ -144,20 +145,17 @@ INSERT INTO favorites.items(owner_key,id,kind,target_id,title,folder_id,revision
 	if _, err := legacyOwner.Exec(legacySchema); err != nil {
 		t.Fatal(err)
 	}
+	legacyOwnerPool := openPoolDSN(t, dsn+" dbname="+legacyDBName)
 	for range 2 {
-		if err := postgres.Migrate(ctx, legacyOwner); err != nil {
+		if err := postgres.Migrate(ctx, legacyOwnerPool); err != nil {
 			t.Fatalf("Migrate on legacy schema failed: %v", err)
 		}
 	}
 	if _, err := legacyOwner.Exec(`CREATE ROLE ` + legacyRole + ` LOGIN;REVOKE ALL ON SCHEMA public FROM PUBLIC;` + testdb.RuntimeGrants(legacyRole)); err != nil {
 		t.Fatal(err)
 	}
-	legacyRuntime, err := sql.Open("pgx", dsn+" dbname="+legacyDBName+" user="+legacyRole)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer legacyRuntime.Close()
-	legacyRepo := &postgres.Repository{DB: legacyRuntime}
+	legacyRuntimePool := openPoolDSN(t, dsn+" dbname="+legacyDBName+" user="+legacyRole)
+	legacyRepo := &postgres.Repository{Pool: legacyRuntimePool}
 	legacySvc := &f.Service{Repo: legacyRepo, Source: x.source, Now: func() time.Time { return day }}
 
 	listed, err := legacySvc.List(ctx, "legacy-a", f.Filter{Limit: 10})
@@ -187,10 +185,11 @@ func TestMigrationKeepsOldestCanonicalFavoritePerOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := postgres.Migrate(ctx, x.db); err != nil {
-			t.Fatal(err)
-		}
+	if err := x.reapplyMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.Migrate(ctx, x.adminPool); err != nil {
+		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		owner, id string
@@ -226,8 +225,11 @@ func TestCanonicalMigrationPublishesDuplicateRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := f.ActivityID("course", "course", at)
+	if err = x.reapplyMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
-		if err = postgres.Migrate(ctx, x.db); err != nil {
+		if err = postgres.Migrate(ctx, x.adminPool); err != nil {
 			t.Fatal(err)
 		}
 		act, err := x.repo.ReadActivity(ctx, id)
@@ -235,8 +237,8 @@ func TestCanonicalMigrationPublishesDuplicateRemoval(t *testing.T) {
 			t.Fatalf("migration %d: activity %+v %v", i, act, err)
 		}
 		var published bool
-		if err = x.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM favorites.outbox o JOIN favorites.activity_history h
- ON h.id=o.data->>'subject' AND h.data=o.data->'data' WHERE h.id=$1 AND h.revision=3 AND o.sent_at IS NULL)`, id).Scan(&published); err != nil || !published {
+		if err = x.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM favorites.outbox_events o JOIN favorites.activity_history h
+ ON h.id=o.payload->>'subject' AND h.data=o.payload->'data' WHERE h.id=$1 AND h.revision=3 AND o.status='pending' AND o.sent_at IS NULL)`, id).Scan(&published); err != nil || !published {
 			t.Fatalf("history/outbox: %t %v", published, err)
 		}
 	}

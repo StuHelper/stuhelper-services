@@ -611,7 +611,7 @@ func TestAuditSelectiveScopeUsesIndexWithoutWildcardOrPredicate(t *testing.T) {
 	if e = conn.QueryRow(ctx, `SELECT name FROM pg_prepared_statements WHERE statement LIKE 'WITH page AS (%' LIMIT 1`).Scan(&statement); e != nil {
 		t.Fatal(e)
 	}
-	rows, e := conn.Query(ctx, "EXPLAIN EXECUTE "+pgx.Identifier{statement}.Sanitize()+"('school', 10)")
+	rows, e := conn.Query(ctx, "EXPLAIN EXECUTE "+pgx.Identifier{statement}.Sanitize()+"('school', 'school')")
 	if e != nil {
 		t.Fatal("explaining repository scope query:", e)
 	}
@@ -734,37 +734,55 @@ func TestTransactionalVersionedMigrationsAndRollback(t *testing.T) {
 	if e = r.Migrate(ctx); e != nil {
 		t.Fatal(e)
 	}
-	var firstApplied time.Time
-	if e = pool.QueryRow(ctx, `SELECT applied_at FROM information_query.schema_migrations WHERE version='001_audit.sql'`).Scan(&firstApplied); e != nil {
-		t.Fatalf("001_audit.sql not recorded in schema_migrations: %v", e)
+	var applied bool
+	if e = pool.QueryRow(ctx, `SELECT is_applied FROM information_query.goose_db_version WHERE version_id=1`).Scan(&applied); e != nil || !applied {
+		t.Fatalf("version 1 not recorded in goose_db_version: applied=%v err=%v", applied, e)
 	}
 
 	// Non-idempotent migration runs once and is skipped on subsequent MigrateFS calls.
-	customFS := fstest.MapFS{
-		"migrations/090_once_only.sql": &fstest.MapFile{
-			Data: []byte(`CREATE TABLE information_query.migration_probe (id int PRIMARY KEY); REVOKE ALL ON information_query.migration_probe FROM PUBLIC;`),
-		},
+	baseEntries, err := os.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
 	}
+	makeFS := func(extra map[string]string) fstest.MapFS {
+		m := fstest.MapFS{}
+		for _, entry := range baseEntries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+				continue
+			}
+			raw, readErr := os.ReadFile("migrations/" + entry.Name())
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			m["migrations/"+entry.Name()] = &fstest.MapFile{Data: raw}
+		}
+		for k, v := range extra {
+			m[k] = &fstest.MapFile{Data: []byte(v)}
+		}
+		return m
+	}
+	onceSQL := "-- +goose Up\nCREATE TABLE information_query.migration_probe (id int PRIMARY KEY); REVOKE ALL ON information_query.migration_probe FROM PUBLIC;\n"
+	customFS := makeFS(map[string]string{
+		"migrations/00090_once_only.sql": onceSQL,
+	})
 	t.Cleanup(func() {
-		if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS information_query.migration_probe; DELETE FROM information_query.schema_migrations WHERE version IN ('090_once_only.sql', '091_broken.sql');`); err != nil {
+		if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS information_query.migration_probe; DELETE FROM information_query.goose_db_version WHERE version_id IN (90, 91); DELETE FROM information_query.schema_migration_checksums WHERE version IN (90, 91);`); err != nil {
 			t.Errorf("cleanup migration fixtures: %v", err)
 		}
 	})
 	if e = postgres.MigrateFS(ctx, pool, customFS, "migrations"); e != nil {
 		t.Fatal(e)
 	}
-	// Second run would fail if 090_once_only.sql (without IF NOT EXISTS) were re-executed.
+	// Second run would fail if 00090_once_only.sql (without IF NOT EXISTS) were re-executed.
 	if e = postgres.MigrateFS(ctx, pool, customFS, "migrations"); e != nil {
 		t.Fatalf("expected recorded migration to be skipped on replay, got %v", e)
 	}
 
 	// Failing multi-statement script rolls back earlier DDL in the same script and records nothing.
-	brokenFS := fstest.MapFS{
-		"migrations/090_once_only.sql": customFS["migrations/090_once_only.sql"],
-		"migrations/091_broken.sql": &fstest.MapFile{
-			Data: []byte(`CREATE TABLE information_query.partial_should_rollback (id int); SELECT * FROM information_query.nonexistent_syntax_fail;`),
-		},
-	}
+	brokenFS := makeFS(map[string]string{
+		"migrations/00090_once_only.sql": onceSQL,
+		"migrations/00091_broken.sql":    "-- +goose Up\nCREATE TABLE information_query.partial_should_rollback (id int); SELECT * FROM information_query.nonexistent_syntax_fail;\n",
+	})
 	if e = postgres.MigrateFS(ctx, pool, brokenFS, "migrations"); e == nil {
 		t.Fatal("expected broken migration to fail")
 	}
@@ -772,7 +790,7 @@ func TestTransactionalVersionedMigrationsAndRollback(t *testing.T) {
 	if e = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema='information_query' AND table_name='partial_should_rollback')`).Scan(&exists); e != nil || exists {
 		t.Fatalf("partial DDL from failed migration was not rolled back: exists=%v err=%v", exists, e)
 	}
-	if e = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_query.schema_migrations WHERE version='091_broken.sql')`).Scan(&exists); e != nil || exists {
+	if e = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_query.goose_db_version WHERE version_id=91 AND is_applied)`).Scan(&exists); e != nil || exists {
 		t.Fatalf("failed migration version must not be recorded: exists=%v err=%v", exists, e)
 	}
 }
@@ -811,7 +829,7 @@ func TestDeniedResultMigrationPreservesAuditEvidence(t *testing.T) {
 	defer pool.Close()
 
 	previous := fstest.MapFS{}
-	for _, name := range []string{"001_audit.sql", "002_audit_holds.sql", "002_audit_scopes_and_indexes.sql", "002_audit_search.sql"} {
+	for _, name := range []string{"00001_audit.sql", "00002_audit_holds.sql", "00003_audit_scopes_and_indexes.sql", "00004_audit_search.sql"} {
 		path := "migrations/" + name
 		data, err := os.ReadFile(path)
 		if err != nil {

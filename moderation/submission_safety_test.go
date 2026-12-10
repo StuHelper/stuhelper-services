@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	m "github.com/StuHelper/stuhelper-services/moderation"
-	"github.com/StuHelper/stuhelper-services/moderation/postgres"
 	"github.com/jackc/pgx/v5/pgconn"
 	"testing"
 	"time"
@@ -247,9 +246,7 @@ func TestAppealMigrationPreservesHistoricalDuplicates(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := db.Exec(postgres.Schema); err != nil {
-			t.Fatal(err)
-		}
+		reapplyModerationMigrations(t, db)
 	}
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM moderation.tasks WHERE state='applied' AND data->'submission'->>'previous_task_id'='previous' AND data->>'history'=id").Scan(&count); err != nil || count != 2 {

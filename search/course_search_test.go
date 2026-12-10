@@ -8,7 +8,7 @@ import (
 )
 
 func TestCourseSearchIncludesCurrentFormerAndEnglishNames(t *testing.T) {
-	svc, _, sources, db := setup(t)
+	svc, repo, sources, _ := setup(t)
 	ctx := context.Background()
 	d := doc("catalog", "course", "canonical-course")
 	d.Title = "课程现名"
@@ -29,7 +29,7 @@ func TestCourseSearchIncludesCurrentFormerAndEnglishNames(t *testing.T) {
 			}
 		}
 	}
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := postgres.Migrate(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Rebuild(ctx); err != nil {

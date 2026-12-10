@@ -112,10 +112,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sum := sha256.Sum256(encoded)
-		transport.RespondConditionalJSON(w, r, transport.ConditionalOptions{
-			ScopeVary:    r.URL.Path + "\x00" + user + "\x00" + r.URL.RawQuery,
+		transport.RespondConditionalBytes(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, false, transport.EncodedPayload{
 			ETagRevision: hex.EncodeToString(sum[:]),
-			ComputeBody:  func() (any, error) { return json.RawMessage(encoded), nil },
+			RawJSON:      encoded,
 		})
 		return
 	}

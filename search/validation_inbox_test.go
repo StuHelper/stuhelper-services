@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	s "github.com/StuHelper/stuhelper-services/search"
-	"github.com/StuHelper/stuhelper-services/search/postgres"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ import (
 
 // DS-01, DS-06, DS-07: UTF-8 and NUL-byte validation, Unicode code point limits, canonical timezone-independent inbox digests, and event-type isolation.
 func TestUTF8NullValidationUnicodeLengthsAndInboxCanonicalDedup(t *testing.T) {
-	svc, _, f, db := setup(t)
+	svc, repo, f, db := setup(t)
 	ctx := context.Background()
 
 	// A-06.1: Search query and decoded cursor with NUL byte or invalid UTF-8 must return ErrInput (400), never PostgreSQL 22021 ErrUnavailable (503).
@@ -134,7 +133,7 @@ func TestUTF8NullValidationUnicodeLengthsAndInboxCanonicalDedup(t *testing.T) {
 	if _, err := db.Exec(`DROP TABLE search.inbox; CREATE TABLE search.inbox(source text NOT NULL, id text NOT NULL, digest text NOT NULL, PRIMARY KEY(source, id)); INSERT INTO search.inbox(source, id, digest) VALUES ('catalog', 'legacy-1', 'digest-1')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := reapplySearchMigration(ctx, repo.Pool); err != nil {
 		t.Fatalf("legacy inbox migration failed: %v", err)
 	}
 	var legacyDigest string
@@ -169,7 +168,7 @@ func TestUnicodeTargetRoundTripsThroughSearchAndActivity(t *testing.T) {
 }
 
 func TestLegacyInboxReceiptsProtectBothEventTypes(t *testing.T) {
-	svc, _, _, db := setup(t)
+	svc, repo, _, db := setup(t)
 	ctx := context.Background()
 	d := doc("catalog", "course", "legacy-doc")
 	d.At = d.At.In(time.FixedZone("CST", 8*3600))
@@ -192,7 +191,7 @@ func TestLegacyInboxReceiptsProtectBothEventTypes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := reapplySearchMigration(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Consume(ctx, docEvent); err != nil {

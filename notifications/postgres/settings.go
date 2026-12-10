@@ -3,80 +3,93 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
 
 	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
 )
 
-const settingsFields = `revision,read_retention_seconds,unread_retention_seconds,aggregation_seconds`
-const currentSettingsQuery = `SELECT ` + settingsFields + ` FROM notifications.settings_revisions ORDER BY revision DESC LIMIT 1`
-
-func scanSettings(row *sql.Row) (n.Settings, error) {
-	var setting n.Settings
-	err := row.Scan(&setting.Revision, &setting.ReadRetentionSeconds, &setting.UnreadRetentionSeconds, &setting.AggregationSeconds)
-	return setting, safe(err)
-}
-
 func (r *Repository) InitializeSettings(ctx context.Context, initial n.Settings) error {
-	db, err := r.db()
+	pool, err := r.pool()
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO notifications.settings_revisions
-		(revision, read_retention_seconds, unread_retention_seconds,aggregation_seconds,actor,request_digest)
-		VALUES (1,$1,$2,$3,'','') ON CONFLICT (revision) DO NOTHING`,
-		initial.ReadRetentionSeconds, initial.UnreadRetentionSeconds, initial.AggregationSeconds)
-	return safe(err)
+	return safe(db.New(pool).InitializeSettings(ctx, db.InitializeSettingsParams{
+		ReadRetentionSeconds:   int32(initial.ReadRetentionSeconds),
+		UnreadRetentionSeconds: int32(initial.UnreadRetentionSeconds),
+		AggregationSeconds:     int32(initial.AggregationSeconds),
+	}))
 }
 
 func (r *Repository) Settings(ctx context.Context) (n.Settings, error) {
-	db, err := r.db()
+	pool, err := r.pool()
 	if err != nil {
 		return n.Settings{}, err
 	}
-	return scanSettings(db.QueryRowContext(ctx, currentSettingsQuery))
+	row, err := db.New(pool).GetCurrentSettings(ctx)
+	return n.Settings{
+		Revision:               row.Revision,
+		ReadRetentionSeconds:   int(row.ReadRetentionSeconds),
+		UnreadRetentionSeconds: int(row.UnreadRetentionSeconds),
+		AggregationSeconds:     int(row.AggregationSeconds),
+	}, safe(err)
 }
 
 func (r *Repository) UpdateSettings(ctx context.Context, actor, key string, desired n.Settings) (n.Settings, error) {
-	db, err := r.db()
+	pool, err := r.pool()
 	if err != nil {
 		return n.Settings{}, err
 	}
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return n.Settings{}, safe(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := db.New(tx)
 
 	// Serialize appends and replay checks across all instances in this database.
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('notifications.settings_revisions'))`); err != nil {
+	if err = q.AcquireSettingsLock(ctx); err != nil {
 		return n.Settings{}, safe(err)
 	}
 	hash := sha256.Sum256([]byte(key))
 	digest := hex.EncodeToString(hash[:])
-	saved, err := scanSettings(tx.QueryRowContext(ctx, `SELECT `+settingsFields+`
-		FROM notifications.settings_revisions WHERE actor=$1 AND request_digest=$2`, actor, digest))
+	savedRow, err := q.GetSettingsByRequestDigest(ctx, db.GetSettingsByRequestDigestParams{
+		Actor:         actor,
+		RequestDigest: digest,
+	})
 	switch {
 	case err == nil:
+		saved := n.Settings{
+			Revision:               savedRow.Revision,
+			ReadRetentionSeconds:   int(savedRow.ReadRetentionSeconds),
+			UnreadRetentionSeconds: int(savedRow.UnreadRetentionSeconds),
+			AggregationSeconds:     int(savedRow.AggregationSeconds),
+		}
 		want := desired
 		want.Revision++
 		if saved != want {
 			return n.Settings{}, n.ErrConflict
 		}
 		return saved, nil
-	case !errors.Is(err, n.ErrNotFound):
-		return n.Settings{}, err
+	case !errors.Is(err, pgx.ErrNoRows):
+		return n.Settings{}, safe(err)
 	}
-	before, err := scanSettings(tx.QueryRowContext(ctx, currentSettingsQuery))
-	if errors.Is(err, n.ErrNotFound) {
+	beforeRow, err := q.GetCurrentSettings(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return n.Settings{}, n.ErrUnavailable
 	}
 	if err != nil {
-		return n.Settings{}, err
+		return n.Settings{}, safe(err)
+	}
+	before := n.Settings{
+		Revision:               beforeRow.Revision,
+		ReadRetentionSeconds:   int(beforeRow.ReadRetentionSeconds),
+		UnreadRetentionSeconds: int(beforeRow.UnreadRetentionSeconds),
+		AggregationSeconds:     int(beforeRow.AggregationSeconds),
 	}
 	if desired.Revision != before.Revision {
 		return n.Settings{}, n.ErrSettingsRevision
@@ -86,26 +99,31 @@ func (r *Repository) UpdateSettings(ctx context.Context, actor, key string, desi
 		return n.Settings{}, n.ErrUnavailable
 	}
 	desired.Revision++
-	_, err = tx.ExecContext(ctx, `INSERT INTO notifications.settings_revisions
-		(revision,read_retention_seconds,unread_retention_seconds,aggregation_seconds,actor,request_digest,previous)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, desired.Revision, desired.ReadRetentionSeconds,
-		desired.UnreadRetentionSeconds, desired.AggregationSeconds, actor, digest, old)
-	if err != nil {
+	if err = q.InsertSettingsRevision(ctx, db.InsertSettingsRevisionParams{
+		Revision:               desired.Revision,
+		ReadRetentionSeconds:   int32(desired.ReadRetentionSeconds),
+		UnreadRetentionSeconds: int32(desired.UnreadRetentionSeconds),
+		AggregationSeconds:     int32(desired.AggregationSeconds),
+		Actor:                  actor,
+		RequestDigest:          digest,
+		Previous:               old,
+	}); err != nil {
 		return n.Settings{}, safe(err)
 	}
-	return desired, safe(tx.Commit())
+	return desired, safe(tx.Commit(ctx))
 }
 
 func (r *Repository) ReadSettingsAudit(ctx context.Context, q n.SettingsAuditFilter) (n.SettingsAuditBatch, error) {
 	if q.Limit < 1 || q.Limit > 101 || q.Until.IsZero() || !q.From.Before(q.Until) {
 		return n.SettingsAuditBatch{}, n.ErrInput
 	}
-	db, err := r.db()
+	pool, err := r.pool()
 	if err != nil {
 		return n.SettingsAuditBatch{}, err
 	}
-	var head int64
-	if err = db.QueryRowContext(ctx, `SELECT COALESCE(MAX(revision),0) FROM notifications.settings_revisions`).Scan(&head); err != nil {
+	queries := db.New(pool)
+	head, err := queries.GetMaxSettingsRevision(ctx)
+	if err != nil {
 		return n.SettingsAuditBatch{}, safe(err)
 	}
 	snapshot := strconv.FormatInt(head, 10)
@@ -120,29 +138,25 @@ func (r *Repository) ReadSettingsAudit(ctx context.Context, q n.SettingsAuditFil
 	if q.Before != nil {
 		before, revision = q.Before.Time, q.Before.BeforeRevision
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT revision, actor, occurred_at
-		  FROM notifications.settings_revisions
-		 WHERE revision BETWEEN 2 AND $1
-		   AND occurred_at>=$2 AND occurred_at<$3
-		   AND ($4='' OR actor=$4)
-		   AND (occurred_at<$5 OR (occurred_at=$5 AND revision<$6))
-		 ORDER BY occurred_at DESC, revision DESC LIMIT $7`,
-		head, q.From, q.Until, q.Actor, before, revision, q.Limit)
+	rows, err := queries.ListSettingsAudit(ctx, db.ListSettingsAuditParams{
+		Revision:     head,
+		OccurredAt:   ts(q.From),
+		OccurredAt_2: ts(q.Until),
+		Column4:      q.Actor,
+		OccurredAt_3: ts(before),
+		Revision_2:   revision,
+		Limit:        int32(q.Limit),
+	})
 	if err != nil {
 		return n.SettingsAuditBatch{}, safe(err)
 	}
-	defer rows.Close()
-	out := n.SettingsAuditBatch{Snapshot: snapshot, Records: []n.SettingsAuditRecord{}}
-	for rows.Next() {
-		var record n.SettingsAuditRecord
-		if err := rows.Scan(&record.Revision, &record.Actor, &record.Time); err != nil {
-			return n.SettingsAuditBatch{}, safe(err)
-		}
-		out.Records = append(out.Records, record)
-	}
-	if err = rows.Err(); err != nil {
-		return n.SettingsAuditBatch{}, safe(err)
+	out := n.SettingsAuditBatch{Snapshot: snapshot, Records: make([]n.SettingsAuditRecord, 0, len(rows))}
+	for _, row := range rows {
+		out.Records = append(out.Records, n.SettingsAuditRecord{
+			Revision: row.Revision,
+			Actor:    row.Actor,
+			Time:     row.OccurredAt.Time,
+		})
 	}
 	return out, nil
 }

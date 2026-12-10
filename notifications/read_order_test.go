@@ -183,7 +183,7 @@ func TestReadClockSkewAndMigrationPreserveEarliestPossibleReadTime(t *testing.T)
 	if _, err := f.db.ExecContext(ctx, `UPDATE notifications.items SET read_at=$1 WHERE id=$2`, validRead, second); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, f.db); err != nil {
+	if err := f.reapplyMigration(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assertRead(first, created)
@@ -197,7 +197,7 @@ func readTransitionClock(t *testing.T, f *fixture, now time.Time) (*n.Service, *
 	t.Helper()
 	clock := &atomic.Int64{}
 	clock.Store(now.UnixNano())
-	svc, err := n.New(&postgres.Repository{DB: f.runtime}, f.src, n.Config{
+	svc, err := n.New(&postgres.Repository{Pool: f.runtimePool}, f.src, n.Config{
 		ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour,
 		AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second,
 	}, func() time.Time { return time.Unix(0, clock.Load()) })

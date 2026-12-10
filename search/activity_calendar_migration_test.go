@@ -21,7 +21,7 @@ func TestActivityCalendarMigrationRollbackAndRebuild(t *testing.T) {
 		DROP TABLE search.activity_calendar_archive`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RollbackActivityCalendar(ctx, db); err != nil {
+	if err := postgres.RollbackActivityCalendar(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	course := doc("catalog", "course", "migration-course")
@@ -70,7 +70,7 @@ func TestActivityCalendarMigrationRollbackAndRebuild(t *testing.T) {
 		}
 	}
 
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := reapplySearchMigration(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	assertState("Asia/Shanghai", false, 0)
@@ -120,12 +120,12 @@ func TestActivityCalendarMigrationRollbackAndRebuild(t *testing.T) {
 
 	shanghaiNext := activity("catalog", "course", course.Target.ID, "2026-11-08", map[string]int64{"views": 7})
 	addActivity(t, svc, f, shanghaiNext)
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := postgres.Migrate(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	assertState("Asia/Shanghai", true, 3)
 	assertArchive("UTC", old.ID, 9)
-	if err := postgres.RollbackActivityCalendar(ctx, db); err != nil {
+	if err := postgres.RollbackActivityCalendar(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	assertState("UTC", false, 0)
@@ -143,11 +143,11 @@ func TestActivityCalendarMigrationRollbackAndRebuild(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RollbackActivityCalendar(ctx, db); err != nil {
+	if err := postgres.RollbackActivityCalendar(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	assertState("UTC", true, 1)
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := postgres.Migrate(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	assertState("Asia/Shanghai", false, 0)

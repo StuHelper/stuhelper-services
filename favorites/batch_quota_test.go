@@ -134,14 +134,14 @@ func TestBatchMoveRemoveAtomicityActivityAggregationAndOwnerQuotas(t *testing.T)
 	}
 
 	// 3. BatchRemove rollback on outbox failure & coalesced canonical activity update on success.
-	if _, err := x.db.Exec(`ALTER TABLE favorites.outbox ADD CONSTRAINT fail_batch_outbox CHECK(false) NOT VALID`); err != nil {
+	if _, err := x.db.Exec(`ALTER TABLE favorites.outbox_events ADD CONSTRAINT fail_batch_outbox CHECK(false) NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
 	itemResource, itemCourse, itemAlias = moved.Items[0], moved.Items[1], moved.Items[2]
 	if _, err := x.s.BatchRemove(ctx, "alice", "br-fail", f.BatchRemove{Items: itemRevisions(itemAlias, itemCourse)}); err == nil {
 		t.Fatal("expected outbox failure to roll back batch remove")
 	}
-	if _, err := x.db.Exec(`ALTER TABLE favorites.outbox DROP CONSTRAINT fail_batch_outbox`); err != nil {
+	if _, err := x.db.Exec(`ALTER TABLE favorites.outbox_events DROP CONSTRAINT fail_batch_outbox`); err != nil {
 		t.Fatal(err)
 	}
 	stillFour, err := x.s.List(ctx, "alice", f.Filter{Limit: 10})
@@ -268,7 +268,7 @@ func TestBatchRemovalMatchesClosureActivityOrder(t *testing.T) {
 		}
 	}
 	check := func(revision int) {
-		rows, err := x.db.Query(`SELECT data->'data'->'target'->>'id' FROM favorites.outbox WHERE data->>'type'='discovery.activity.v2' AND (data->'data'->>'revision')::bigint=$1 ORDER BY seq`, revision)
+		rows, err := x.db.Query(`SELECT payload->'data'->'target'->>'id' FROM favorites.outbox_events WHERE payload->>'type'='discovery.activity.v2' AND (payload->'data'->>'revision')::bigint=$1 ORDER BY seq`, revision)
 		if err != nil {
 			t.Fatal(err)
 		}

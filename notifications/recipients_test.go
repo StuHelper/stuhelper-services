@@ -239,7 +239,7 @@ func TestBatchInboxMigrationPreservesExistingData(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err = postgres.Migrate(ctx, f.db)
+			err = f.reapplyMigration(ctx)
 			if populated {
 				if err == nil || !strings.Contains(err.Error(), "recipient reconstruction") {
 					t.Fatal(err)
@@ -251,7 +251,7 @@ func TestBatchInboxMigrationPreservesExistingData(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = postgres.Migrate(ctx, f.db); err != nil {
+				if err = postgres.Migrate(ctx, f.adminPool); err != nil {
 					t.Fatal(err)
 				}
 				var exists bool

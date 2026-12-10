@@ -25,7 +25,7 @@ func TestHistoryPruneAdvancesOnceForNonemptyBatch(t *testing.T) {
 		}
 		return v
 	}
-	cleaner := &postgres.Repository{DB: x.db}
+	cleaner := &postgres.Repository{Pool: x.adminPool}
 	original := epoch()
 	for i, want := range []int64{3, 0} {
 		n, err := cleaner.PruneActivityHistory(ctx, day.AddDate(0, 0, 1), 10)

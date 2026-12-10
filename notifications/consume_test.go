@@ -78,7 +78,7 @@ func TestConsumeRevisionOrderingAndOriginalResults(t *testing.T) {
 	if count(t, f, "items") != 3 || count(t, f, "revisions") != 2 {
 		t.Fatal("source isolation failed")
 	}
-	if err = postgres.Migrate(ctx, f.db); err != nil {
+	if err = postgres.Migrate(ctx, f.adminPool); err != nil {
 		t.Fatal(err)
 	}
 	replay, err = f.s.Consume(ctx, e)

@@ -126,7 +126,7 @@ func TestOpenAPIAndHTTPHandlerAlignment(t *testing.T) {
 
 	// 5. Feedback List accepts up to 256-char after cursor matching OpenAPI maxLength: 256.
 	repo := s.Repo.(*pg.Repository)
-	fbSvc := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}}
+	fbSvc := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: &feedbackAccess{}, Blobs: &feedbackBlobs{values: map[string][]byte{}}}
 	if _, err = fbSvc.List(ctx, "operator", f.Filter{After: strings.Repeat("a", 120), Limit: 10}); err != nil {
 		t.Fatalf("feedback.List rejected 120-char cursor allowed by OpenAPI maxLength=256: %v", err)
 	}

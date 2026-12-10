@@ -298,10 +298,11 @@ func TestBoxColumnMigrationBackfillsExistingItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err = postgres.Migrate(ctx, f.db); err != nil {
-			t.Fatal(err)
-		}
+	if err = f.reapplyMigration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = postgres.Migrate(ctx, f.adminPool); err != nil {
+		t.Fatal(err)
 	}
 	// Re-grant runtime permissions on the recreated items table.
 	rows, err := f.db.Query(`SELECT rolname FROM pg_roles WHERE rolname LIKE 'notifications_%_runtime'`)

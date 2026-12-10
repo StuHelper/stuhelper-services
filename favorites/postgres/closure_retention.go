@@ -3,15 +3,26 @@ package postgres
 import (
 	"context"
 	"time"
+
+	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres/internal/db"
 )
 
 // RecordClosureCompletion receives the durable completion fact from the host.
 func (r *Repository) RecordClosureCompletion(ctx context.Context, owner, id string, at time.Time) error {
-	_, err := r.DB.ExecContext(ctx, "SELECT favorites.mark_closure_completed($1,$2,$3)", owner, id, at)
-	return err
+	if !r.readyDB() {
+		return f.ErrUnavailable
+	}
+	return db.New(r.Pool).MarkClosureCompleted(ctx, db.MarkClosureCompletedParams{
+		Column1: owner,
+		Column2: id,
+		Column3: at,
+	})
 }
+
 func (r *Repository) PruneClosureMarkers(ctx context.Context, limit int) (int64, error) {
-	var n int64
-	err := r.DB.QueryRowContext(ctx, "SELECT favorites.prune_closure_markers($1)", limit).Scan(&n)
-	return n, err
+	if !r.readyDB() {
+		return 0, f.ErrUnavailable
+	}
+	return db.New(r.Pool).PruneClosureMarkers(ctx, int32(limit))
 }

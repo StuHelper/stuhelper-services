@@ -3,14 +3,17 @@ package postgres
 import (
 	"context"
 	"errors"
-	iq "github.com/StuHelper/stuhelper-services/informationquery"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
+	"github.com/StuHelper/stuhelper-services/informationquery/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // HoldStore manages legal holds using a dedicated governance database role
@@ -35,37 +38,26 @@ func (h HoldStore) now() time.Time {
 	return time.Now().UTC()
 }
 
-func scanHold(row pgx.Row) (iq.AuditHold, error) {
-	var id int64
-	var auditID *int64
-	var out iq.AuditHold
-	err := row.Scan(
-		&id,
-		&auditID,
-		&out.RequestID,
-		&out.TargetAccount,
-		&out.Reason,
-		&out.CreatedBy,
-		&out.ReviewAt,
-		&out.CreatedAt,
-		&out.ReleasedAt,
-		&out.ReleasedBy,
-		&out.ReleaseReason,
-	)
-	if err != nil {
-		return iq.AuditHold{}, err
+func holdFromRow(row db.InformationQueryAuditHold) iq.AuditHold {
+	out := iq.AuditHold{
+		ID:            strconv.FormatInt(row.ID, 10),
+		RequestID:     row.RequestID,
+		TargetAccount: row.TargetAccount,
+		Reason:        row.Reason,
+		CreatedBy:     row.CreatedBy,
+		ReviewAt:      row.ReviewAt.Time.UTC(),
+		CreatedAt:     row.CreatedAt.Time.UTC(),
+		ReleasedBy:    row.ReleasedBy,
+		ReleaseReason: row.ReleaseReason,
 	}
-	out.ID = strconv.FormatInt(id, 10)
-	if auditID != nil {
-		out.AuditID = strconv.FormatInt(*auditID, 10)
+	if row.AuditID.Valid {
+		out.AuditID = strconv.FormatInt(row.AuditID.Int64, 10)
 	}
-	out.ReviewAt = out.ReviewAt.UTC()
-	out.CreatedAt = out.CreatedAt.UTC()
-	if out.ReleasedAt != nil {
-		utc := out.ReleasedAt.UTC()
+	if row.ReleasedAt.Valid {
+		utc := row.ReleasedAt.Time.UTC()
 		out.ReleasedAt = &utc
 	}
-	return out, nil
+	return out
 }
 
 func (h HoldStore) CreateHold(ctx context.Context, in iq.AuditHoldInput) (iq.AuditHold, error) {
@@ -75,13 +67,13 @@ func (h HoldStore) CreateHold(ctx context.Context, in iq.AuditHoldInput) (iq.Aud
 	if in.AuditID == "" && in.RequestID == "" && in.TargetAccount == "" {
 		return iq.AuditHold{}, iq.ErrInvalid
 	}
-	var auditID *int64
+	var auditID pgtype.Int8
 	if in.AuditID != "" {
 		parsed, err := strconv.ParseInt(in.AuditID, 10, 64)
 		if err != nil || parsed <= 0 {
 			return iq.AuditHold{}, iq.ErrInvalid
 		}
-		auditID = &parsed
+		auditID = pgtype.Int8{Int64: parsed, Valid: true}
 	}
 	if (in.RequestID != "" && !validHoldToken(in.RequestID, 128)) || (in.TargetAccount != "" && !validHoldToken(in.TargetAccount, 2048)) {
 		return iq.AuditHold{}, iq.ErrInvalid
@@ -96,20 +88,23 @@ func (h HoldStore) CreateHold(ctx context.Context, in iq.AuditHoldInput) (iq.Aud
 	if err != nil {
 		return iq.AuditHold{}, err
 	}
-	defer tx.Rollback(ctx)
-	row := tx.QueryRow(ctx, `INSERT INTO information_query.audit_holds(
- audit_id,request_id,target_account,reason,created_by,review_at,created_at
-) VALUES($1,$2,$3,$4,$5,$6,$7)
-RETURNING id,audit_id,request_id,target_account,reason,created_by,review_at,created_at,released_at,released_by,release_reason`,
-		auditID, in.RequestID, in.TargetAccount, in.Reason, in.CreatedBy, in.ReviewAt.UTC(), now)
-	hold, err := scanHold(row)
+	defer func() { _ = tx.Rollback(ctx) }()
+	row, err := db.New(tx).CreateHold(ctx, db.CreateHoldParams{
+		AuditID:       auditID,
+		RequestID:     in.RequestID,
+		TargetAccount: in.TargetAccount,
+		Reason:        in.Reason,
+		CreatedBy:     in.CreatedBy,
+		ReviewAt:      pgtype.Timestamptz{Time: in.ReviewAt.UTC(), Valid: true},
+		CreatedAt:     pgtype.Timestamptz{Time: now, Valid: true},
+	})
 	if err != nil {
 		return iq.AuditHold{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return iq.AuditHold{}, err
 	}
-	return hold, nil
+	return holdFromRow(row), nil
 }
 
 func (h HoldStore) ReleaseHold(ctx context.Context, in iq.AuditHoldRelease) (iq.AuditHold, error) {
@@ -123,25 +118,28 @@ func (h HoldStore) ReleaseHold(ctx context.Context, in iq.AuditHoldRelease) (iq.
 	now := h.now()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	row := h.Pool.QueryRow(ctx, `UPDATE information_query.audit_holds
-SET released_at=$2,released_by=$3,release_reason=$4
-WHERE id=$1 AND released_at IS NULL
-RETURNING id,audit_id,request_id,target_account,reason,created_by,review_at,created_at,released_at,released_by,release_reason`,
-		holdID, now, in.Actor, in.Reason)
-	out, err := scanHold(row)
+	queries := db.New(h.Pool)
+	row, err := queries.ReleaseHold(ctx, db.ReleaseHoldParams{
+		ID:            holdID,
+		ReleasedAt:    pgtype.Timestamptz{Time: now, Valid: true},
+		ReleasedBy:    in.Actor,
+		ReleaseReason: in.Reason,
+	})
 	if err == nil {
-		return out, nil
+		return holdFromRow(row), nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return iq.AuditHold{}, err
 	}
 	// Idempotent replay: return existing released record if already released, or ErrInvalid if absent.
-	existing, err := scanHold(h.Pool.QueryRow(ctx, `SELECT id,audit_id,request_id,target_account,reason,created_by,review_at,created_at,released_at,released_by,release_reason
-FROM information_query.audit_holds WHERE id=$1`, holdID))
+	existing, err := queries.GetHoldByID(ctx, holdID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return iq.AuditHold{}, iq.ErrInvalid
 	}
-	return existing, err
+	if err != nil {
+		return iq.AuditHold{}, err
+	}
+	return holdFromRow(existing), nil
 }
 
 func (h HoldStore) ListActiveHolds(ctx context.Context, after string, limit int) ([]iq.AuditHold, string, error) {
@@ -161,25 +159,16 @@ func (h HoldStore) ListActiveHolds(ctx context.Context, after string, limit int)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	rows, err := h.Pool.Query(ctx, `SELECT id,audit_id,request_id,target_account,reason,created_by,review_at,created_at,released_at,released_by,release_reason
-FROM information_query.audit_holds
-WHERE released_at IS NULL AND id > $1
-ORDER BY id ASC
-LIMIT $2`, afterID, limit)
+	rows, err := db.New(h.Pool).ListActiveHolds(ctx, db.ListActiveHoldsParams{
+		ID:    afterID,
+		Limit: int32(limit),
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	defer rows.Close()
-	items := []iq.AuditHold{}
-	for rows.Next() {
-		item, scanErr := scanHold(rows)
-		if scanErr != nil {
-			return nil, "", scanErr
-		}
-		items = append(items, item)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, "", err
+	items := make([]iq.AuditHold, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, holdFromRow(row))
 	}
 	next := ""
 	if len(items) == limit {

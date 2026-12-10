@@ -1,10 +1,10 @@
 -- Restore known signed deltas where a retained envelope supplies the exact
 -- instant. History and Outbox both retain public values, which clamp negatives.
 WITH envelopes AS MATERIALIZED (
-    SELECT data->>'subject' AS id,(data->'data'->>'revision')::bigint AS revision,
-        (data->'data'->'metrics'->>'favorites')::bigint AS published,
-        regexp_replace(data->>'time','([.][0-9]{6})[0-9]+','\1')::timestamptz AS at
-    FROM favorites.outbox WHERE data->>'type'='discovery.activity.v1'
+    SELECT payload->>'subject' AS id,(payload->'data'->>'revision')::bigint AS revision,
+        (payload->'data'->'metrics'->>'favorites')::bigint AS published,
+        regexp_replace(payload->>'time','([.][0-9]{6})[0-9]+','\1')::timestamptz AS at
+    FROM favorites.outbox_events WHERE payload->>'type'='discovery.activity.v1'
 ), revisions AS (
     SELECT id,revision,(data->'metrics'->>'favorites')::bigint AS published
     FROM favorites.activity_history

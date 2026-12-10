@@ -9,6 +9,7 @@ import (
 	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
 	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"net/http"
 	"net/http/httptest"
@@ -32,11 +33,35 @@ func (r *resolver) Resolve(ctx context.Context, owner, module string, target n.T
 }
 
 type fixture struct {
-	runtime *sql.DB
-	s       *n.Service
-	db      *sql.DB
-	src     *resolver
-	now     time.Time
+	runtime     *sql.DB
+	adminPool   *pgxpool.Pool
+	runtimePool *pgxpool.Pool
+	s           *n.Service
+	db          *sql.DB
+	src         *resolver
+	now         time.Time
+}
+
+func (f *fixture) reapplyMigration(ctx context.Context) error {
+	if _, err := f.adminPool.Exec(ctx, `DROP TABLE IF EXISTS notifications.goose_db_version, notifications.schema_migration_checksums`); err != nil {
+		return err
+	}
+	return postgres.Migrate(ctx, f.adminPool)
+}
+
+func openTestPool(t *testing.T, cfg *pgx.ConnConfig) *pgxpool.Pool {
+	t.Helper()
+	poolCfg, err := pgxpool.ParseConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	poolCfg.ConnConfig = cfg.Copy()
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
 }
 
 const grantMaintenanceFunctions = `GRANT EXECUTE ON FUNCTION notifications.mark_closure_completed(text,text,timestamptz), notifications.prune_closure_markers(integer), notifications.prune_inbox_details(integer) TO `
@@ -60,7 +85,14 @@ func setupDatabase(t *testing.T, initialize func(*sql.DB)) *fixture {
 	name := fmt.Sprintf("notifications_%d", time.Now().UnixNano())
 	role := name + "_runtime"
 	var owner, runtime *sql.DB
+	var adminPool, runtimePool *pgxpool.Pool
 	t.Cleanup(func() {
+		if runtimePool != nil {
+			runtimePool.Close()
+		}
+		if adminPool != nil {
+			adminPool.Close()
+		}
 		if runtime != nil {
 			_ = runtime.Close()
 		}
@@ -77,11 +109,20 @@ func setupDatabase(t *testing.T, initialize func(*sql.DB)) *fixture {
 	ownerCfg := adminCfg.Copy()
 	ownerCfg.Database = name
 	owner = stdlib.OpenDB(*ownerCfg)
+	adminPoolCfg, e := pgxpool.ParseConfig("")
+	if e != nil {
+		t.Fatal(e)
+	}
+	adminPoolCfg.ConnConfig = ownerCfg.Copy()
+	adminPool, e = pgxpool.NewWithConfig(context.Background(), adminPoolCfg)
+	if e != nil {
+		t.Fatal(e)
+	}
 	if initialize != nil {
 		initialize(owner)
 	}
 	for range 2 {
-		if e = postgres.Migrate(context.Background(), owner); e != nil {
+		if e = postgres.Migrate(context.Background(), adminPool); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -95,11 +136,20 @@ func setupDatabase(t *testing.T, initialize func(*sql.DB)) *fixture {
 	runtimeCfg := ownerCfg.Copy()
 	runtimeCfg.User = role
 	runtime = stdlib.OpenDB(*runtimeCfg)
-	repo := &postgres.Repository{DB: runtime}
+	runtimePoolCfg, e := pgxpool.ParseConfig("")
+	if e != nil {
+		t.Fatal(e)
+	}
+	runtimePoolCfg.ConnConfig = runtimeCfg.Copy()
+	runtimePool, e = pgxpool.NewWithConfig(context.Background(), runtimePoolCfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	repo := &postgres.Repository{Pool: runtimePool}
 	if e = repo.CheckRuntime(context.Background()); e != nil {
 		t.Fatal(e)
 	}
-	if e = (&postgres.Repository{DB: owner}).CheckRuntime(context.Background()); e == nil {
+	if e = (&postgres.Repository{Pool: adminPool}).CheckRuntime(context.Background()); e == nil {
 		t.Fatal("migration identity accepted")
 	}
 	for _, query := range []string{"SELECT * FROM foreign_data.secret", "CREATE TABLE notifications.bad(id int)", "DELETE FROM notifications.inbox", "DELETE FROM notifications.revisions", "DELETE FROM notifications.like_subjects", "DELETE FROM notifications.closed_owners", "DELETE FROM notifications.settings_revisions", "UPDATE notifications.inbox SET fingerprint='bad'", "UPDATE notifications.closed_owners SET closure_id='bad'"} {
@@ -107,7 +157,7 @@ func setupDatabase(t *testing.T, initialize func(*sql.DB)) *fixture {
 			t.Fatalf("runtime allowed %s", query)
 		}
 	}
-	f := &fixture{db: owner, runtime: runtime, src: &resolver{state: "accessible"}, now: time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)}
+	f := &fixture{db: owner, runtime: runtime, adminPool: adminPool, runtimePool: runtimePool, src: &resolver{state: "accessible"}, now: time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC)}
 	f.s, e = n.New(repo, f.src, n.Config{ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second}, func() time.Time { return f.now })
 	if e != nil {
 		t.Fatal(e)

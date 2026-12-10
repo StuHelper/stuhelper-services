@@ -2,58 +2,64 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
+
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/postgres/internal/db"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // RollbackActivityCalendar prepares search for a release that uses UTC activity dates.
 // After the providers restore their UTC projections, the old release must rebuild its
 // index before serving requests.
-func RollbackActivityCalendar(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
+func RollbackActivityCalendar(ctx context.Context, pool *pgxpool.Pool) error {
+	if pool == nil {
+		return s.ErrUnavailable
+	}
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(726391840129)"); err != nil {
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+	if err = q.AcquireAdvisoryXactLock(ctx, 726391840129); err != nil {
 		return err
 	}
-	var migrated bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_attribute
- WHERE attrelid=to_regclass('search.state') AND attname='activity_calendar' AND NOT attisdropped)`).Scan(&migrated); err != nil {
+	migrated, err := q.HasActivityCalendarColumn(ctx)
+	if err != nil {
 		return err
 	}
 	if !migrated {
 		return nil
 	}
-	if err = switchActivityCalendar(ctx, tx, "UTC"); err != nil {
+	if err = switchActivityCalendar(ctx, q, "UTC"); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return tx.Commit(ctx)
 }
 
-func switchActivityCalendar(ctx context.Context, tx *sql.Tx, calendar string) error {
-	var current string
-	if err := tx.QueryRowContext(ctx, "SELECT activity_calendar FROM search.state WHERE id").Scan(&current); err != nil {
+func switchActivityCalendar(ctx context.Context, q *db.Queries, calendar string) error {
+	current, err := q.GetActivityCalendar(ctx)
+	if err != nil {
 		return err
 	}
 	if current == calendar {
 		return nil
 	}
-	if err := lock(ctx, tx); err != nil {
+	if err := lock(ctx, q); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM search.activity_calendar_archive WHERE calendar=$1", current); err != nil {
+	if err := q.DeleteActivityCalendarArchive(ctx, current); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO search.activity_calendar_archive(calendar,source,id,kind,object_id,day,revision,data)
- SELECT $1,source,id,kind,object_id,day,revision,data FROM search.activities`, current); err != nil {
+	if err := q.ArchiveActivitiesForCalendar(ctx, current); err != nil {
 		return err
 	}
 	// Source snapshots are authoritative after the switch. Previous rankings use the old calendar.
-	if _, err := tx.ExecContext(ctx, "DELETE FROM search.activities; DELETE FROM search.rankings"); err != nil {
+	if err := q.ClearActivities(ctx); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE search.state
- SET ready=false,rebuilt_at=NULL,activity_from=NULL,activity_to=NULL,activity_calendar=$1 WHERE id`, calendar)
-	return err
+	if err := q.ClearRankings(ctx); err != nil {
+		return err
+	}
+	return q.ResetStateForCalendar(ctx, calendar)
 }

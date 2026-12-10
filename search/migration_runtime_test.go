@@ -13,13 +13,13 @@ import (
 )
 
 func TestMigrationRetiresUnusedDocumentIndexes(t *testing.T) {
-	_, _, _, db := setup(t)
+	_, repo, _, db := setup(t)
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS search_visible_at_text ON search.documents ((data->>'at')) WHERE (data->>'visible')::boolean;
  CREATE INDEX IF NOT EXISTS search_documents_title_trgm ON search.documents ((data->>'title')) WHERE (data->>'visible')::boolean`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := reapplySearchMigration(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 	var retired, retained bool
@@ -68,7 +68,7 @@ func TestIdempotentMigrateLockFreeAndStrictRuntimePrivilegeChecks(t *testing.T) 
 
 	migCtx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 	defer cancel()
-	if err := postgres.Migrate(migCtx, db); err != nil {
+	if err := postgres.Migrate(migCtx, repo.Pool); err != nil {
 		t.Fatalf("idempotent Migrate blocked on online SELECT transaction: %v", err)
 	}
 	_ = readTx.Rollback()
@@ -94,12 +94,8 @@ func TestIdempotentMigrateLockFreeAndStrictRuntimePrivilegeChecks(t *testing.T) 
 		if _, err := db.Exec(fmt.Sprintf(setupSQL, role)); err != nil {
 			t.Fatal(name, err)
 		}
-		db.SetMaxOpenConns(1)
-		if _, err := db.Exec("SET ROLE " + role); err != nil {
-			t.Fatal(err)
-		}
-		defer db.Exec("RESET ROLE")
-		return repo.CheckRuntime(ctx)
+		rolePool := openRolePool(t, repo.Pool, role)
+		return (&postgres.Repository{Pool: rolePool}).CheckRuntime(ctx)
 	}
 
 	// 1. Minimal valid role (no INSERT on search.state, no DELETE anywhere) MUST pass.
@@ -146,7 +142,7 @@ func TestIdempotentMigrateLockFreeAndStrictRuntimePrivilegeChecks(t *testing.T) 
 		if _, err := db.Exec("GRANT MAINTAIN ON search.documents TO PUBLIC"); err != nil {
 			t.Fatal(err)
 		}
-		if err := postgres.Migrate(ctx, db); err != nil {
+		if err := reapplySearchMigration(ctx, repo.Pool); err != nil {
 			t.Fatal(err)
 		}
 		var allowed bool

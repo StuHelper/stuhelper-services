@@ -3,22 +3,47 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/migrate"
+	"github.com/StuHelper/stuhelper-platform/outbox"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed schema.sql
-var Schema string
+//go:embed migrations/*.sql
+var migrations embed.FS
 
-type Repository struct{ DB *sql.DB }
+// Migrate applies ordered goose SQL migrations for moderation with advisory
+// locking and SHA-256 tamper protection.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	if pool == nil {
+		return m.ErrUnavailable
+	}
+	return migrate.Up(ctx, pool, migrate.Options{
+		Schema: "moderation",
+		FS:     migrations,
+		Dir:    "migrations",
+	})
+}
+
+type Repository struct{ Pool *pgxpool.Pool }
+
+// OutboxQueue returns the shared transactional outbox queue for moderation.
+func (r *Repository) OutboxQueue() (*outbox.Queue, error) {
+	return outbox.New("moderation")
+}
+
 type transaction struct {
-	tx  *sql.Tx
+	tx  pgx.Tx
+	q   *db.Queries
 	ctx context.Context
 }
 
@@ -26,7 +51,7 @@ func safe(e error) error {
 	if e == nil {
 		return nil
 	}
-	if errors.Is(e, sql.ErrNoRows) {
+	if errors.Is(e, pgx.ErrNoRows) {
 		return m.ErrNotFound
 	}
 	if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
@@ -38,83 +63,81 @@ func safe(e error) error {
 	}
 	return m.ErrUnavailable
 }
+
 func (r *Repository) Transaction(ctx context.Context, run func(m.Transaction) error) error {
-	tx, e := r.DB.BeginTx(ctx, nil)
+	if r == nil || r.Pool == nil {
+		return m.ErrUnavailable
+	}
+	tx, e := r.Pool.Begin(ctx)
 	if e != nil {
 		return safe(e)
 	}
-	defer tx.Rollback()
-	if e = run(&transaction{tx, ctx}); e != nil {
+	defer tx.Rollback(ctx)
+	if e = run(&transaction{tx: tx, q: db.New(tx), ctx: ctx}); e != nil {
 		return e
 	}
-	return safe(tx.Commit())
+	return safe(tx.Commit(ctx))
 }
+
 func (t *transaction) Lock(key string) error {
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "moderation:"+key)
-	return safe(e)
+	return safe(t.q.AcquireAdvisoryXactLock(t.ctx, "moderation:"+key))
 }
-func read[T any](t *transaction, q string, args ...any) (T, error) {
+
+func decodeOne[T any](b []byte, err error) (T, error) {
 	var v T
-	var b []byte
-	if e := t.tx.QueryRowContext(t.ctx, q, args...).Scan(&b); e != nil {
-		return v, safe(e)
+	if err != nil {
+		return v, safe(err)
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return v, m.ErrUnavailable
 	}
 	return v, nil
 }
-func list[T any](t *transaction, q string, args ...any) ([]T, error) {
-	rows, e := t.tx.QueryContext(t.ctx, q, args...)
-	if e != nil {
-		return nil, safe(e)
+
+func decodeMany[T any](rows [][]byte, err error) ([]T, error) {
+	if err != nil {
+		return nil, safe(err)
 	}
-	defer rows.Close()
-	out := []T{}
-	for rows.Next() {
-		var b []byte
+	out := make([]T, 0, len(rows))
+	for _, b := range rows {
 		var v T
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &v) != nil {
+		if json.Unmarshal(b, &v) != nil {
 			return nil, m.ErrUnavailable
 		}
 		out = append(out, v)
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
-func (t *transaction) save(q string, v any, args ...any) error {
-	b, e := json.Marshal(v)
-	if e != nil {
-		return m.ErrInput
-	}
-	args = append(args, string(b))
-	_, e = t.tx.ExecContext(t.ctx, q, args...)
-	return safe(e)
-}
+
 func (t *transaction) Task(id string) (m.Task, error) {
-	return read[m.Task](t, `SELECT data FROM moderation.tasks WHERE id=$1`, id)
+	b, err := t.q.GetTask(t.ctx, id)
+	return decodeOne[m.Task](b, err)
 }
+
 func (t *transaction) HasAppeals(ids []string) (map[string]bool, error) {
 	out := map[string]bool{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, e := t.tx.QueryContext(t.ctx, `SELECT DISTINCT data->'submission'->>'previous_task_id' FROM moderation.tasks WHERE kind='appeal' AND (data->'submission'->>'previous_task_id') = ANY($1::text[])`, ids)
+	rows, e := t.q.ListAppealPredecessors(t.ctx, ids)
 	if e != nil {
 		return nil, safe(e)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) != nil {
-			return nil, m.ErrUnavailable
-		}
+	for _, id := range rows {
 		out[id] = true
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
+
 func (t *transaction) Active(owner, object, kind string) (m.Task, error) {
-	return read[m.Task](t, `SELECT data FROM moderation.tasks WHERE owner=$1 AND object_id=$2 AND kind=$3 AND state IN ('waiting','decided')`, owner, object, kind)
+	b, err := t.q.GetActiveTask(t.ctx, db.GetActiveTaskParams{
+		Owner:    owner,
+		ObjectID: object,
+		Kind:     kind,
+	})
+	return decodeOne[m.Task](b, err)
 }
+
 func (t *transaction) SaveTask(v m.Task) error {
 	createdAt := v.CreatedAt.UTC().Truncate(time.Microsecond)
 	if createdAt.IsZero() {
@@ -126,27 +149,73 @@ func (t *transaction) SaveTask(v m.Task) error {
 	}
 	v.CreatedAt = createdAt
 	v.UpdatedAt = updatedAt
-	return t.save(`INSERT INTO moderation.tasks(id,owner,school_id,object_id,kind,state,next_attempt,lease_until,created_at,updated_at,content_owner,content_kind,data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,school_id=excluded.school_id,object_id=excluded.object_id,kind=excluded.kind,state=excluded.state,next_attempt=excluded.next_attempt,lease_until=excluded.lease_until,created_at=excluded.created_at,updated_at=excluded.updated_at,content_owner=excluded.content_owner,content_kind=excluded.content_kind,data=excluded.data`, v, v.ID, v.Owner, v.SchoolID, v.Submission.ObjectID, v.Submission.Kind, v.State, v.NextAttempt, v.LeaseUntil, createdAt, updatedAt, v.ContentOwner, v.ContentKind)
-}
-func (t *transaction) Ready(now time.Time, limit int) ([]m.Task, error) {
-	return list[m.Task](t, `SELECT data FROM moderation.tasks WHERE state='decided' AND next_attempt<=$1 AND lease_until<=$1 ORDER BY next_attempt,id LIMIT $2`, now, limit)
-}
-func (t *transaction) Policy(school, kind string) (m.Policy, error) {
-	return read[m.Policy](t, `SELECT data FROM moderation.policies WHERE school_id=$1 AND kind=$2`, school, kind)
-}
-func (t *transaction) SavePolicy(v m.Policy) error {
-	return t.save(`INSERT INTO moderation.policies(school_id,kind,data) VALUES($1,$2,$3) ON CONFLICT(school_id,kind) DO UPDATE SET data=excluded.data`, v, v.SchoolID, v.Kind)
-}
-func (t *transaction) Replay(key string) (m.Replay, error) {
-	return read[m.Replay](t, `SELECT data FROM moderation.replays WHERE key=$1`, key)
-}
-func (t *transaction) SaveReplay(key string, v m.Replay) error {
-	var until any
-	if !v.Until.IsZero() {
-		until = v.Until.UTC()
+	b, e := json.Marshal(v)
+	if e != nil {
+		return m.ErrInput
 	}
-	return t.save(`INSERT INTO moderation.replays(key,until,data) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET until=excluded.until,data=excluded.data`, v, key, until)
+	return safe(t.q.UpsertTask(t.ctx, db.UpsertTaskParams{
+		ID:           v.ID,
+		Owner:        v.Owner,
+		SchoolID:     v.SchoolID,
+		ObjectID:     v.Submission.ObjectID,
+		Kind:         v.Submission.Kind,
+		State:        v.State,
+		NextAttempt:  v.NextAttempt,
+		LeaseUntil:   v.LeaseUntil,
+		CreatedAt:    createdAt,
+		UpdatedAt:    updatedAt,
+		ContentOwner: v.ContentOwner,
+		ContentKind:  v.ContentKind,
+		Data:         b,
+	}))
 }
+
+func (t *transaction) Ready(now time.Time, limit int) ([]m.Task, error) {
+	rows, err := t.q.ListReadyTasks(t.ctx, db.ListReadyTasksParams{
+		Column1: now,
+		Limit:   int32(limit),
+	})
+	return decodeMany[m.Task](rows, err)
+}
+
+func (t *transaction) Policy(school, kind string) (m.Policy, error) {
+	b, err := t.q.GetPolicy(t.ctx, db.GetPolicyParams{SchoolID: school, Kind: kind})
+	return decodeOne[m.Policy](b, err)
+}
+
+func (t *transaction) SavePolicy(v m.Policy) error {
+	b, e := json.Marshal(v)
+	if e != nil {
+		return m.ErrInput
+	}
+	return safe(t.q.UpsertPolicy(t.ctx, db.UpsertPolicyParams{
+		SchoolID: v.SchoolID,
+		Kind:     v.Kind,
+		Data:     b,
+	}))
+}
+
+func (t *transaction) Replay(key string) (m.Replay, error) {
+	b, err := t.q.GetReplay(t.ctx, key)
+	return decodeOne[m.Replay](b, err)
+}
+
+func (t *transaction) SaveReplay(key string, v m.Replay) error {
+	b, e := json.Marshal(v)
+	if e != nil {
+		return m.ErrInput
+	}
+	var until pgtype.Timestamptz
+	if !v.Until.IsZero() {
+		until = pgtype.Timestamptz{Time: v.Until.UTC(), Valid: true}
+	}
+	return safe(t.q.UpsertReplay(t.ctx, db.UpsertReplayParams{
+		Key:   key,
+		Until: until,
+		Data:  b,
+	}))
+}
+
 func (r *Repository) Cleanup(ctx context.Context, now time.Time, limit int) error {
 	if limit < 1 || limit > 500 {
 		return m.ErrInput
@@ -154,6 +223,7 @@ func (r *Repository) Cleanup(ctx context.Context, now time.Time, limit int) erro
 	_, err := r.CleanupRetention(ctx, now, limit)
 	return err
 }
+
 func (t *transaction) Event(v m.Event) error {
 	if e := t.saveAudit(v); e != nil {
 		return e
@@ -162,10 +232,36 @@ func (t *transaction) Event(v m.Event) error {
 	if v.Data != nil {
 		data = *v.Data
 	}
-	envelope := m.Envelope{SpecVersion: "1.0", ID: v.ID, Source: "moderation", Type: v.Type, Subject: v.Subject, Time: v.At, SchoolID: v.SchoolID, DataContentType: "application/json", Data: data}
-	if e := t.save(`INSERT INTO moderation.outbox(id,data) VALUES($1,$2)`, envelope, v.ID); e != nil {
-		return e
+	envelope := m.Envelope{
+		SpecVersion:     "1.0",
+		ID:              v.ID,
+		Source:          "moderation",
+		Type:            v.Type,
+		Subject:         v.Subject,
+		Time:            v.At,
+		SchoolID:        v.SchoolID,
+		DataContentType: "application/json",
+		Data:            data,
 	}
-	_, e := t.tx.ExecContext(t.ctx, `SELECT pg_notify('moderation_outbox', '')`)
-	return safe(e)
+	raw, e := json.Marshal(envelope)
+	if e != nil {
+		return m.ErrInput
+	}
+	q, err := outbox.New("moderation")
+	if err != nil {
+		return m.ErrUnavailable
+	}
+	rev := v.Revision
+	if rev < 1 {
+		rev = 1
+	}
+	if _, err := q.Enqueue(t.ctx, t.tx, outbox.Event{
+		Topic:       v.Type,
+		AggregateID: v.Subject,
+		Revision:    rev,
+		Payload:     raw,
+	}); err != nil {
+		return safe(err)
+	}
+	return safe(t.q.NotifyOutbox(t.ctx))
 }

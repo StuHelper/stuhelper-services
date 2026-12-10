@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	s "github.com/StuHelper/stuhelper-services/search"
-	"github.com/StuHelper/stuhelper-services/search/postgres"
 	"testing"
 )
 
@@ -84,7 +83,7 @@ func TestSchoolProjectionMigrationPreservesExistingDocuments(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = postgres.Migrate(ctx, db); e != nil {
+	if e = reapplySearchMigration(ctx, repo.Pool); e != nil {
 		t.Fatal(e)
 	}
 	var count int

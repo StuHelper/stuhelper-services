@@ -141,7 +141,7 @@ func TestNotificationSettingsAuditPinsRevisionAndFilters(t *testing.T) {
 	}
 	save("first-admin", "settings-audit-first")
 	second := save("other-admin", "settings-audit-other")
-	repo := &postgres.Repository{DB: f.runtime}
+	repo := &postgres.Repository{Pool: f.runtimePool}
 	filter := n.SettingsAuditFilter{From: time.Now().Add(-time.Hour), Until: time.Now().Add(time.Hour), Limit: 1}
 	initial, err := repo.ReadSettingsAudit(ctx, filter)
 	if err != nil || len(initial.Records) != 1 || initial.Records[0].Revision != second.Revision {

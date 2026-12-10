@@ -15,7 +15,7 @@ func TestFeedbackValidationEnforcesAttachmentLimitsSenderNormalizationAndHeaderS
 	repo, migration := database(t)
 	clock := time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC)
 	blobs := &feedbackBlobs{values: map[string][]byte{}}
-	s := &f.Service{Repo: &pg.FeedbackRepository{DB: repo.DB}, Access: &feedbackAccess{}, Blobs: blobs, Now: func() time.Time { return clock }}
+	s := &f.Service{Repo: &pg.FeedbackRepository{Pool: repo.Pool}, Access: &feedbackAccess{}, Blobs: blobs, Now: func() time.Time { return clock }}
 	ctx := context.Background()
 
 	// 1. Oversized stored attachment (> 5 MiB) and under-reported Bytes must be rejected without creating rows.
@@ -109,7 +109,7 @@ func TestFeedbackSlowCleanupBlobDeleteDoesNotBlockConcurrentReplyOrUpdate(t *tes
 	}
 	sender := &feedbackSender{state: "sent"}
 	s := &f.Service{
-		Repo:   &pg.FeedbackRepository{DB: repo.DB},
+		Repo:   &pg.FeedbackRepository{Pool: repo.Pool},
 		Access: &feedbackAccess{},
 		Blobs:  slowBlobs,
 		Sender: sender,

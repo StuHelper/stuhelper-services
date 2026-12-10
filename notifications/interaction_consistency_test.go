@@ -39,7 +39,7 @@ func TestClockSkewAndPreLockTimestampSamplingDoNotSplitInteractionAggregate(t *t
 	f2 := setup(t)
 	var clockMu sync.Mutex
 	curNow := f2.now
-	syncedSvc, err := n.New(&postgres.Repository{DB: f2.db}, f2.src, n.Config{
+	syncedSvc, err := n.New(&postgres.Repository{Pool: f2.adminPool}, f2.src, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,
@@ -194,7 +194,7 @@ func TestLegacyLikeReplayAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The previous writer accepted root target subjects and stored the canonical event digest.
-	repo := &postgres.Repository{DB: f.db}
+	repo := &postgres.Repository{Pool: f.adminPool}
 	before, err := repo.Consume(ctx, old, fmt.Sprintf("%x", sha256.Sum256(raw)), func() time.Time { return f.now }, time.Hour)
 	if err != nil || before.Recipients[0].ID == "" {
 		t.Fatal(before, err)
@@ -206,10 +206,11 @@ func TestLegacyLikeReplayAndMigration(t *testing.T) {
 	if _, err = f.db.Exec(`DROP TABLE notifications.like_subjects; ALTER TABLE notifications.revisions DROP COLUMN interaction_title_key`); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err = postgres.Migrate(ctx, f.db); err != nil {
-			t.Fatal(err)
-		}
+	if err = f.reapplyMigration(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = postgres.Migrate(ctx, f.adminPool); err != nil {
+		t.Fatal(err)
 	}
 	// The deployment grants the newly created table to the runtime role after migration.
 	if _, err = f.db.Exec(`DO $$ BEGIN EXECUTE format('GRANT SELECT,INSERT ON notifications.like_subjects TO %I',current_database() || '_runtime'); END $$`); err != nil {
@@ -255,7 +256,7 @@ func TestLegacyLikeMigrationRollsBackWithoutEvidence(t *testing.T) {
 	if _, err := f.db.Exec(`DROP TABLE notifications.like_subjects; ALTER TABLE notifications.revisions DROP COLUMN interaction_title_key; UPDATE notifications.inbox SET result=NULL`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, f.db); err == nil {
+	if err := f.reapplyMigration(ctx); err == nil {
 		t.Fatal("missing delivery evidence accepted")
 	}
 	var clean bool
@@ -271,7 +272,7 @@ func TestLegacyLikeMigrationRollsBackWithoutEvidence(t *testing.T) {
  DO $$ BEGIN EXECUTE format('GRANT SELECT,INSERT ON notifications.like_subjects TO %I',current_database() || '_runtime'); END $$`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, f.db); err != nil {
+	if err := f.reapplyMigration(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := deliver(t, f, d); !got.Ignored || len(got.Recipients) != 0 {

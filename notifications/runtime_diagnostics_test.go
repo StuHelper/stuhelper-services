@@ -2,14 +2,12 @@ package notifications_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	n "github.com/StuHelper/stuhelper-services/notifications"
 	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
 	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -66,9 +64,8 @@ func TestCheckRuntimeEnforcesLeastPrivilegeAndOwnership(t *testing.T) {
 		rc := dsnCfg.Copy()
 		rc.Database = currentDB
 		rc.User = role
-		db := stdlib.OpenDB(*rc)
-		t.Cleanup(func() { db.Close() })
-		return &postgres.Repository{DB: db}
+		pool := openTestPool(t, rc)
+		return &postgres.Repository{Pool: pool}
 	}
 
 	// Valid baseline role passes CheckRuntime.
@@ -121,9 +118,8 @@ func TestCheckRuntimeEnforcesLeastPrivilegeAndOwnership(t *testing.T) {
 		rc := dsnCfg.Copy()
 		rc.Database = currentDB
 		rc.User = ownerRole
-		db := stdlib.OpenDB(*rc)
-		t.Cleanup(func() { db.Close() })
-		repo := &postgres.Repository{DB: db}
+		pool := openTestPool(t, rc)
+		repo := &postgres.Repository{Pool: pool}
 		if err := repo.CheckRuntime(ctx); !errors.Is(err, n.ErrUnavailable) || n.UnavailableReason(err) != n.ReasonRuntimeUnsafePrivilege {
 			t.Fatalf("table owner accepted by CheckRuntime: %v", err)
 		}
@@ -183,7 +179,7 @@ func TestURIDSNSetupAndDesensitizedDiagnostics(t *testing.T) {
 
 	// Target resolution diagnostics hook emits desensitized reason codes without user identifiers.
 	var diagReasons []string
-	diagSvc, err := n.New(&postgres.Repository{DB: f.db}, &resolver{err: context.DeadlineExceeded}, n.Config{
+	diagSvc, err := n.New(&postgres.Repository{Pool: f.adminPool}, &resolver{err: context.DeadlineExceeded}, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,
@@ -205,12 +201,9 @@ func TestURIDSNSetupAndDesensitizedDiagnostics(t *testing.T) {
 	}
 
 	// HTTP response body only exposes {"code":"unavailable"}.
-	closedDB, err := sql.Open("pgx", uriDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = closedDB.Close()
-	brokenSvc, err := n.New(&postgres.Repository{DB: closedDB}, f.src, n.Config{
+	closedPool := openTestPool(t, cfg)
+	closedPool.Close()
+	brokenSvc, err := n.New(&postgres.Repository{Pool: closedPool}, f.src, n.Config{
 		ReadRetention:     24 * time.Hour,
 		UnreadRetention:   24 * time.Hour,
 		AggregationWindow: time.Hour,

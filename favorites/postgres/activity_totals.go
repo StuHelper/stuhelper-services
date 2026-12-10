@@ -4,6 +4,7 @@ import (
 	"context"
 
 	f "github.com/StuHelper/stuhelper-services/favorites"
+	"github.com/StuHelper/stuhelper-services/favorites/postgres/internal/db"
 )
 
 func (r *Repository) ActivityTotals(ctx context.Context, kind string) ([]f.ActivityTotal, error) {
@@ -13,22 +14,16 @@ func (r *Repository) ActivityTotals(ctx context.Context, kind string) ([]f.Activ
 	if !r.readyDB() {
 		return nil, f.ErrUnavailable
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT target_id,sum(GREATEST(first_count,0)) FROM favorites.activity_buckets
- WHERE kind=$1 AND visible GROUP BY target_id ORDER BY target_id LIMIT 100001`, kind)
+	rows, err := db.New(r.Pool).ListActivityTotals(ctx, kind)
 	if err != nil {
 		return nil, safe(err)
 	}
-	defer rows.Close()
-	out := []f.ActivityTotal{}
-	for rows.Next() {
-		var value f.ActivityTotal
-		if err := rows.Scan(&value.TargetID, &value.Count); err != nil {
-			return nil, safe(err)
-		}
-		if value.Count < 0 || len(out) >= 100000 {
+	out := make([]f.ActivityTotal, 0, len(rows))
+	for _, row := range rows {
+		if row.Total < 0 || len(out) >= 100000 {
 			return nil, f.ErrUnavailable
 		}
-		out = append(out, value)
+		out = append(out, f.ActivityTotal{TargetID: row.TargetID, Count: row.Total})
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }

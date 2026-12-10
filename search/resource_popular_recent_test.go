@@ -5,7 +5,6 @@ import (
 	"errors"
 	s "github.com/StuHelper/stuhelper-services/search"
 	"github.com/StuHelper/stuhelper-services/search/httpapi"
-	"github.com/StuHelper/stuhelper-services/search/postgres"
 	"github.com/StuHelper/stuhelper-services/search/sdk"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +27,7 @@ func resourceActivity(id, day string, favs int64) s.ActivitySnapshot {
 }
 
 func TestPopularResourcesAndRecentDiscovery(t *testing.T) {
-	svc, _, f, db := setup(t)
+	svc, repo, f, db := setup(t)
 	ctx := context.Background()
 
 	// 1. Resource activity ownership & schema migration preservation.
@@ -40,7 +39,7 @@ func TestPopularResourcesAndRecentDiscovery(t *testing.T) {
 	if _, err := db.Exec(`ALTER TABLE search.activities DROP CONSTRAINT activities_target_kind; ALTER TABLE search.activities ADD CONSTRAINT activities_kind_check CHECK (kind IN ('course','teacher'))`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.Migrate(ctx, db); err != nil {
+	if err := reapplySearchMigration(ctx, repo.Pool); err != nil {
 		t.Fatal(err)
 	}
 

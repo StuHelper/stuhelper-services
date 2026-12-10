@@ -2,81 +2,88 @@ package postgres
 
 import (
 	"encoding/json"
-	"fmt"
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	"strings"
 	"time"
+
+	sq "github.com/Masterminds/squirrel"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres/internal/db"
 )
 
-// Match the expression index in schema.sql so the queue can seek by category.
+// Match the expression index in migrations/00001_initial_schema.sql so the queue can seek by category.
 const taskCategorySQL = `COALESCE(NULLIF(data#>>'{decision,category}',''),NULLIF(data#>>'{submission,category}',''))`
 
-func buildTaskQuery(f m.TaskFilter, hasCursor bool, cursorTime time.Time) (string, []any) {
-	args := []any{}
-	add := func(v any) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args))
-	}
-
-	extraConds := []string{}
+func applyTaskFilters(qb sq.SelectBuilder, f m.TaskFilter, column, cmp string, hasCursor bool, cursorTime time.Time) sq.SelectBuilder {
 	if !f.IncludeTeacherHomepage && f.ContentKind != m.TeacherHomepageContentKind {
-		extraConds = append(extraConds, "content_kind <> 'teacher_homepage'")
+		qb = qb.Where("content_kind <> 'teacher_homepage'")
 	}
 	if f.School != "" {
-		extraConds = append(extraConds, "school_id="+add(f.School))
+		qb = qb.Where(sq.Eq{"school_id": f.School})
 	}
 	if f.State != "" {
-		extraConds = append(extraConds, "state="+add(f.State))
+		qb = qb.Where(sq.Eq{"state": f.State})
 	}
 	if f.Kind != "" {
-		extraConds = append(extraConds, "kind="+add(f.Kind))
+		qb = qb.Where(sq.Eq{"kind": f.Kind})
 	}
 	if f.Category != "" {
-		extraConds = append(extraConds, taskCategorySQL+"="+add(f.Category))
+		qb = qb.Where(taskCategorySQL+" = ?", f.Category)
 	}
 	if f.ContentKind != "" {
-		extraConds = append(extraConds, "content_kind="+add(f.ContentKind))
+		qb = qb.Where(sq.Eq{"content_kind": f.ContentKind})
 	}
 	if f.ObjectID != "" {
-		extraConds = append(extraConds, "object_id="+add(f.ObjectID))
+		qb = qb.Where(sq.Eq{"object_id": f.ObjectID})
 	}
 	if f.From != nil {
-		extraConds = append(extraConds, "created_at>="+add(*f.From))
+		qb = qb.Where(sq.GtOrEq{"created_at": *f.From})
 	}
 	if f.Until != nil {
-		extraConds = append(extraConds, "created_at<"+add(*f.Until))
+		qb = qb.Where(sq.Lt{"created_at": *f.Until})
 	}
+	if hasCursor {
+		qb = qb.Where("("+column+`, id COLLATE "C") `+cmp+" (?, ?)", cursorTime, f.CursorID)
+	}
+	return qb
+}
 
+func buildTaskQuery(f m.TaskFilter, hasCursor bool, cursorTime time.Time) (string, []any, error) {
+	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
 	column, direction, cmp := "created_at", "ASC", ">"
 	if f.Order == "updated_desc" || (f.Order == "" && f.Owner != "") {
 		column, direction, cmp = "updated_at", "DESC", "<"
 	} else if f.Order == "newest" {
 		direction, cmp = "DESC", "<"
 	}
-	// Only the fixed order choices above enter SQL. All filter values are parameters.
-	order := column + " " + direction + ", id COLLATE \"C\" " + direction
-	if hasCursor {
-		at, id := add(cursorTime), add(f.CursorID)
-		extraConds = append(extraConds, fmt.Sprintf("(%s,id COLLATE \"C\") %s (%s,%s)", column, cmp, at, id))
-	}
-	limitArg := add(f.Limit)
+	order1 := column + " " + direction
+	order2 := `id COLLATE "C" ` + direction
+	limit := uint64(f.Limit)
+
 	if f.Owner != "" {
-		owner := add(f.Owner)
-		suffix := ""
-		if len(extraConds) > 0 {
-			suffix = " AND " + strings.Join(extraConds, " AND ")
-		}
-		branch := func(ownerColumn string) string {
-			return fmt.Sprintf("(SELECT id,%s FROM moderation.tasks WHERE %s=%s%s ORDER BY %s LIMIT %s)", column, ownerColumn, owner, suffix, order, limitArg)
-		}
-		q := fmt.Sprintf(`SELECT t.data || jsonb_build_object('created_at', t.created_at, 'updated_at', t.updated_at) FROM (%s UNION %s) ids JOIN moderation.tasks t ON t.id=ids.id ORDER BY ids.%s %s, ids.id COLLATE "C" %s LIMIT %s`, branch("owner"), branch("content_owner"), column, direction, direction, limitArg)
-		return q, args
+		ownerBranch := applyTaskFilters(
+			sq.Select("id", column).From("moderation.tasks").Where(sq.Eq{"owner": f.Owner}),
+			f, column, cmp, hasCursor, cursorTime,
+		).OrderBy(order1, order2).Limit(limit)
+
+		contentOwnerBranch := applyTaskFilters(
+			sq.Select("id", column).From("moderation.tasks").Where(sq.Eq{"content_owner": f.Owner}),
+			f, column, cmp, hasCursor, cursorTime,
+		).OrderBy(order1, order2).Limit(limit)
+
+		cte := sq.ConcatExpr("WITH ids AS ((", ownerBranch, ") UNION (", contentOwnerBranch, "))")
+		outer := psql.Select("t.data || jsonb_build_object('created_at', t.created_at, 'updated_at', t.updated_at)").
+			PrefixExpr(cte).
+			From("ids").
+			Join("moderation.tasks t ON t.id = ids.id").
+			OrderBy("ids."+column+" "+direction, `ids.id COLLATE "C" `+direction).
+			Limit(limit)
+		return outer.ToSql()
 	}
-	where := ""
-	if len(extraConds) > 0 {
-		where = " WHERE " + strings.Join(extraConds, " AND ")
-	}
-	return "SELECT data || jsonb_build_object('created_at', created_at, 'updated_at', updated_at) FROM moderation.tasks" + where + " ORDER BY " + order + " LIMIT " + limitArg, args
+
+	qb := applyTaskFilters(
+		psql.Select("data || jsonb_build_object('created_at', created_at, 'updated_at', updated_at)").From("moderation.tasks"),
+		f, column, cmp, hasCursor, cursorTime,
+	).OrderBy(order1, order2).Limit(limit)
+	return qb.ToSql()
 }
 
 func (t *transaction) FilteredTasks(f m.TaskFilter) ([]m.Task, error) {
@@ -84,8 +91,25 @@ func (t *transaction) FilteredTasks(f m.TaskFilter) ([]m.Task, error) {
 	if f.CursorAt != nil {
 		cursorTime = *f.CursorAt
 	}
-	q, args := buildTaskQuery(f, f.CursorAt != nil, cursorTime)
-	return list[m.Task](t, q, args...)
+	q, args, err := buildTaskQuery(f, f.CursorAt != nil, cursorTime)
+	if err != nil {
+		return nil, m.ErrInput
+	}
+	rows, e := t.tx.Query(t.ctx, q, args...)
+	if e != nil {
+		return nil, safe(e)
+	}
+	defer rows.Close()
+	out := []m.Task{}
+	for rows.Next() {
+		var b []byte
+		var v m.Task
+		if rows.Scan(&b) != nil || json.Unmarshal(b, &v) != nil {
+			return nil, m.ErrUnavailable
+		}
+		out = append(out, v)
+	}
+	return out, safe(rows.Err())
 }
 
 func (t *transaction) QueueSummary(school string) (m.QueueSummary, error) {
@@ -98,47 +122,27 @@ func (t *transaction) QueueSummaryIncludingTeacherHomepage(school string) (m.Que
 
 func (t *transaction) queueSummary(school string, includeTeacherHomepage bool) (m.QueueSummary, error) {
 	out := m.QueueSummary{SchoolID: school}
-	var counts []byte
-	err := t.tx.QueryRowContext(t.ctx, `SELECT
- count(*) FILTER (WHERE state='waiting'),
- count(*) FILTER (WHERE state='decided'),
- count(*) FILTER (WHERE state='failed'),
- count(*) FILTER (WHERE state='waiting' AND content_kind='course'),
- count(*) FILTER (WHERE state='waiting' AND content_kind='mentor'),
- count(*) FILTER (WHERE state='waiting' AND content_kind='reply'),
- count(*) FILTER (WHERE state='waiting' AND content_kind='resource'),
- count(*) FILTER (WHERE state='waiting' AND content_kind='teacher_homepage'),
- count(*) FILTER (WHERE state='waiting' AND kind='review'),
- count(*) FILTER (WHERE state='waiting' AND kind='report'),
- count(*) FILTER (WHERE state='waiting' AND kind='edit_request'),
- count(*) FILTER (WHERE state='waiting' AND kind='delete_request'),
- count(*) FILTER (WHERE state='waiting' AND kind='appeal'),
- (SELECT COALESCE(jsonb_object_agg(category, total), '{}'::jsonb) FROM (
-   SELECT `+taskCategorySQL+` AS category, count(*) AS total
-   FROM moderation.tasks WHERE school_id=$1 AND ($2 OR content_kind<>'teacher_homepage')
-     AND state='waiting' AND `+taskCategorySQL+` IS NOT NULL
-   GROUP BY category
- ) AS category_counts)
- FROM moderation.tasks WHERE school_id=$1 AND ($2 OR content_kind<>'teacher_homepage')`, school, includeTeacherHomepage).Scan(
-		&out.Waiting,
-		&out.Decided,
-		&out.Failed,
-		&out.ByContentKind.Course,
-		&out.ByContentKind.Mentor,
-		&out.ByContentKind.Reply,
-		&out.ByContentKind.Resource,
-		&out.ByContentKind.TeacherHomepage,
-		&out.ByRequestKind.Review,
-		&out.ByRequestKind.Report,
-		&out.ByRequestKind.EditRequest,
-		&out.ByRequestKind.DeleteRequest,
-		&out.ByRequestKind.Appeal,
-		&counts,
-	)
+	row, err := t.q.GetQueueSummary(t.ctx, db.GetQueueSummaryParams{
+		SchoolID: school,
+		Column2:  includeTeacherHomepage,
+	})
 	if err != nil {
 		return out, safe(err)
 	}
-	if err := json.Unmarshal(counts, &out.ByCategory); err != nil {
+	out.Waiting = int(row.Waiting)
+	out.Decided = int(row.Decided)
+	out.Failed = int(row.Failed)
+	out.ByContentKind.Course = int(row.WaitingCourse)
+	out.ByContentKind.Mentor = int(row.WaitingMentor)
+	out.ByContentKind.Reply = int(row.WaitingReply)
+	out.ByContentKind.Resource = int(row.WaitingResource)
+	out.ByContentKind.TeacherHomepage = int(row.WaitingTeacherHomepage)
+	out.ByRequestKind.Review = int(row.WaitingReview)
+	out.ByRequestKind.Report = int(row.WaitingReport)
+	out.ByRequestKind.EditRequest = int(row.WaitingEditRequest)
+	out.ByRequestKind.DeleteRequest = int(row.WaitingDeleteRequest)
+	out.ByRequestKind.Appeal = int(row.WaitingAppeal)
+	if err := json.Unmarshal(row.CategoryCounts, &out.ByCategory); err != nil {
 		return out, m.ErrUnavailable
 	}
 	return out, nil
@@ -149,29 +153,34 @@ func (t *transaction) RelatedWaitingCounts(school string, objectIDs []string) (m
 	if len(objectIDs) == 0 {
 		return out, nil
 	}
-	rows, err := t.tx.QueryContext(t.ctx, `SELECT object_id, count(*) FROM moderation.tasks WHERE school_id=$1 AND state='waiting' AND object_id=ANY($2::text[]) GROUP BY object_id`, school, objectIDs)
+	rows, err := t.q.ListRelatedWaitingCounts(t.ctx, db.ListRelatedWaitingCountsParams{
+		SchoolID: school,
+		Column2:  objectIDs,
+	})
 	if err != nil {
 		return nil, safe(err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var objectID string
-		var count int
-		if err = rows.Scan(&objectID, &count); err != nil {
-			return nil, safe(err)
-		}
-		out[objectID] = count
+	for _, r := range rows {
+		out[r.ObjectID] = int(r.Total)
 	}
-	return out, safe(rows.Err())
+	return out, nil
 }
 
 func (t *transaction) WaitingReportsByObject(school, objectID string, maxObjectRevision int64, excludeID string) ([]m.Task, error) {
-	return list[m.Task](t, `SELECT data FROM moderation.tasks WHERE school_id=$1 AND object_id=$2 AND kind='report' AND state='waiting' AND id<>$3 AND CASE WHEN content_kind='teacher_homepage' THEN (data->>'object_revision')::bigint=$4
-     ELSE COALESCE((data->>'object_revision')::bigint,0)<=$4 END ORDER BY id ASC`, school, objectID, excludeID, maxObjectRevision)
+	rows, err := t.q.ListWaitingReportsByObject(t.ctx, db.ListWaitingReportsByObjectParams{
+		SchoolID: school,
+		ObjectID: objectID,
+		ID:       excludeID,
+		Column4:  maxObjectRevision,
+	})
+	return decodeMany[m.Task](rows, err)
 }
 
 func (t *transaction) HasDecidedTaskOnObject(school, objectID, excludeID string) (bool, error) {
-	var exists bool
-	err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS(SELECT 1 FROM moderation.tasks WHERE school_id=$1 AND object_id=$2 AND state='decided' AND id<>$3)`, school, objectID, excludeID).Scan(&exists)
+	exists, err := t.q.HasDecidedTaskOnObject(t.ctx, db.HasDecidedTaskOnObjectParams{
+		SchoolID: school,
+		ObjectID: objectID,
+		ID:       excludeID,
+	})
 	return exists, safe(err)
 }

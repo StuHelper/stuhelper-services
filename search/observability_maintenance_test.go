@@ -121,7 +121,7 @@ func TestObserverStatusAndBoundedMaintenanceCleanup(t *testing.T) {
 	}
 
 	// Verify least-privilege maintenance role isolation.
-	maint := &postgres.Maintenance{DB: db, Now: func() time.Time { return now }}
+	maint := &postgres.Maintenance{Pool: repo.Pool, Now: func() time.Time { return now }}
 	if err := maint.CheckPermissions(ctx); err == nil {
 		t.Fatal("superuser/migration owner should be rejected as maintenance identity")
 	}
@@ -141,17 +141,15 @@ func TestObserverStatusAndBoundedMaintenanceCleanup(t *testing.T) {
 		db.Exec(fmt.Sprintf("REVOKE ALL ON search.inbox, search.activities FROM %s; REVOKE ALL ON SCHEMA search FROM %s; DROP ROLE IF EXISTS %s", roleName, roleName, roleName))
 	})
 
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec("SET ROLE " + roleName); err != nil {
-		t.Fatal(err)
-	}
+	maintPool := openRolePool(t, repo.Pool, roleName)
+	maint = &postgres.Maintenance{Pool: maintPool, Now: func() time.Time { return now }}
 	if err := maint.CheckPermissions(ctx); err != nil {
 		t.Fatalf("expected valid maintenance role, got %v", err)
 	}
-	if _, err := db.Exec("SELECT * FROM search.documents"); err == nil {
+	if _, err := maintPool.Exec(ctx, "SELECT * FROM search.documents"); err == nil {
 		t.Fatal("maintenance role should not read documents")
 	}
-	if _, err := db.Exec("SELECT * FROM other_mod.private_data"); err == nil {
+	if _, err := maintPool.Exec(ctx, "SELECT * FROM other_mod.private_data"); err == nil {
 		t.Fatal("maintenance role should not read cross-module schema")
 	}
 

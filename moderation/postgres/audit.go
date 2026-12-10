@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -14,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
 )
 
 var _ m.AuditReader = (*Repository)(nil)
@@ -156,6 +157,7 @@ func auditClean(s string, max int) bool {
 	}
 	return true
 }
+
 func auditQueryValid(q m.AuditRequest) bool {
 	if q.Limit < 1 || q.Limit > 101 || q.Until.IsZero() || (!q.From.IsZero() && !q.From.Before(q.Until)) || len(q.Snapshot) > 256 || !auditClean(q.Principal, 2048) || len(q.Scopes) > 256 {
 		return false
@@ -178,27 +180,31 @@ func auditQueryValid(q m.AuditRequest) bool {
 
 // ReadAudit pins committed membership in a repeatable-read transaction. Cleanup
 // changes the epoch, so subsequent pages cannot silently omit removed records.
-func (r *Repository) ReadAudit(ctx context.Context, q m.AuditRequest) (m.AuditBatch, error) {
+func (r *Repository) ReadAudit(ctx context.Context, req m.AuditRequest) (m.AuditBatch, error) {
 	out := m.AuditBatch{Records: []m.AuditRecord{}}
-	if !auditQueryValid(q) {
+	if !auditQueryValid(req) {
 		return out, m.ErrInput
+	}
+	if r == nil || r.Pool == nil {
+		return out, m.ErrUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := r.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return out, safe(err)
 	}
-	defer tx.Rollback()
-	var epoch int64
-	var now time.Time
-	if err = tx.QueryRowContext(ctx, `SELECT revision,transaction_timestamp() FROM moderation.audit_retention WHERE singleton`).Scan(&epoch, &now); err != nil {
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+	meta, err := q.GetAuditRetentionEpochAndNow(ctx)
+	if err != nil {
 		return out, safe(err)
 	}
+	epoch, now := meta.Revision, meta.NowTs
 	var visibility string
 	expires := now.Add(15 * time.Minute).Unix()
-	if q.Snapshot == "" {
-		if err = tx.QueryRowContext(ctx, `SELECT pg_current_snapshot()::text`).Scan(&visibility); err != nil {
+	if req.Snapshot == "" {
+		if visibility, err = q.GetCurrentSnapshotText(ctx); err != nil {
 			return out, safe(err)
 		}
 		out.Snapshot, err = encodeAuditSnapshot(epoch, expires, visibility)
@@ -206,7 +212,7 @@ func (r *Repository) ReadAudit(ctx context.Context, q m.AuditRequest) (m.AuditBa
 			return m.AuditBatch{}, err
 		}
 	} else {
-		parts := strings.Split(q.Snapshot, "|")
+		parts := strings.Split(req.Snapshot, "|")
 		if len(parts) != 3 || parts[0] != strconv.FormatInt(epoch, 10) {
 			return out, m.ErrUnavailable
 		}
@@ -218,54 +224,59 @@ func (r *Repository) ReadAudit(ctx context.Context, q m.AuditRequest) (m.AuditBa
 		if err != nil {
 			return out, err
 		}
-		out.Snapshot = q.Snapshot
+		out.Snapshot = req.Snapshot
 	}
 	if len(out.Snapshot) > 256 {
 		return m.AuditBatch{}, m.ErrUnavailable
 	}
-	if q.Scopes == nil {
-		q.Scopes = []m.AuditScope{}
+	if req.Scopes == nil {
+		req.Scopes = []m.AuditScope{}
 	}
-	scopes, err := json.Marshal(q.Scopes)
+	scopes, err := json.Marshal(req.Scopes)
 	if err != nil {
 		return out, m.ErrInput
 	}
-	var from, before any
-	if !q.From.IsZero() {
-		from = q.From
-	}
+	hasFrom := !req.From.IsZero()
+	hasBefore := req.Before != nil
+	var beforeTime time.Time
 	source, id := "", ""
-	if q.Before != nil {
-		before = q.Before.Time
-		source = q.Before.Source
-		id = q.Before.ID
+	if req.Before != nil {
+		beforeTime = req.Before.Time
+		source = req.Before.Source
+		id = req.Before.ID
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,actor,target,action,school,group_id,module,reason,result,time
- FROM moderation.audit a WHERE pg_visible_in_snapshot(recorded_xid,$1::pg_snapshot)
- AND EXISTS(SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS s(school text,"group" text,module text)
- WHERE (s.school='*' OR a.school=s.school) AND (s."group"='*' OR a.group_id=s."group") AND (s.module='*' OR a.module=s.module))
- AND ($3='' OR actor=$3) AND ($4='' OR target=$4) AND ($5='' OR action=$5)
- AND ($6::timestamptz IS NULL OR time >= $6) AND time < $7
- AND ($8::timestamptz IS NULL OR (time <= $8 AND (time,'moderation' COLLATE "C",id COLLATE "C") < ($8,$9::text COLLATE "C",$10::text COLLATE "C")))
- ORDER BY time DESC,id COLLATE "C" DESC LIMIT $11`, visibility, scopes, q.Actor, q.Target, q.Action, from, q.Until, before, source, id, q.Limit)
+	rows, err := q.ReadAuditRecords(ctx, db.ReadAuditRecordsParams{
+		Column1:  visibility,
+		Column2:  scopes,
+		Column3:  req.Actor,
+		Column4:  req.Target,
+		Column5:  req.Action,
+		Column6:  hasFrom,
+		Column7:  req.From,
+		Column8:  req.Until,
+		Column9:  hasBefore,
+		Column10: beforeTime,
+		Column11: source,
+		Column12: id,
+		Limit:    int32(req.Limit),
+	})
 	if err != nil {
 		return out, safe(err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		record := m.AuditRecord{Source: "moderation"}
-		if err = rows.Scan(&record.ID, &record.Actor, &record.Target, &record.Action, &record.Scope.School, &record.Scope.Group, &record.Scope.Module, &record.Reason, &record.Result, &record.CreatedAt); err != nil {
-			return out, safe(err)
-		}
-		out.Records = append(out.Records, record)
+	for _, row := range rows {
+		out.Records = append(out.Records, m.AuditRecord{
+			Source:    "moderation",
+			ID:        row.ID,
+			Actor:     row.Actor,
+			Target:    row.Target,
+			Action:    row.Action,
+			Scope:     m.AuditScope{School: row.School, Group: row.GroupID, Module: row.Module},
+			Reason:    row.Reason,
+			Result:    row.Result,
+			CreatedAt: row.Time,
+		})
 	}
-	if err = rows.Err(); err != nil {
-		return out, safe(err)
-	}
-	if err = rows.Close(); err != nil {
-		return out, safe(err)
-	}
-	return out, safe(tx.Commit())
+	return out, safe(tx.Commit(ctx))
 }
 
 func (t *transaction) saveAudit(e m.Event) error {
@@ -286,5 +297,19 @@ func (t *transaction) saveAudit(e m.Event) error {
 	if actor == "" {
 		actor = "unknown"
 	}
-	return t.save(`INSERT INTO moderation.audit(id,time,actor,target,action,school,reason,result,data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, e, e.ID, e.At, actor, e.Subject, e.Type, school, e.Reason, result)
+	b, err := json.Marshal(e)
+	if err != nil {
+		return m.ErrInput
+	}
+	return safe(t.q.InsertAudit(t.ctx, db.InsertAuditParams{
+		ID:     e.ID,
+		Time:   e.At,
+		Actor:  actor,
+		Target: e.Subject,
+		Action: e.Type,
+		School: school,
+		Reason: e.Reason,
+		Result: result,
+		Data:   b,
+	}))
 }
