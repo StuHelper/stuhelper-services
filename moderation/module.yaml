@@ -42,6 +42,7 @@ scenario_tests:
     - resource_review_test.go#TestResourceReviewWaitsForPublicationAndRetriesTheSameDecision
     - resource_review_test.go#TestResourceReviewWithdrawalEndsTrackedAndOutOfOrderTasks
   CM-05:
+    - community_policy_test.go#TestCommunityModerationPoliciesAndSchoolQueue
     - integration_test.go#TestPolicyScopeReplayAndPrivateDecisionProjection
     - pagination_test.go#TestTimeOrderedTaskPaginationAndQueueSummary
     - pagination_test.go#TestMigratedTimestampCursorUsesDatabasePrecision

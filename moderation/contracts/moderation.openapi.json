@@ -162,7 +162,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "按内容类型筛选。使用 teacher_homepage 时读取教师主页投诉。"
+            "description": "按内容类型筛选，支持 community_post、community_comment、boya_material。使用 teacher_homepage 时读取教师主页投诉。"
           },
           {
             "in": "query",
@@ -453,7 +453,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "按内容类型筛选。使用 teacher_homepage 时读取教师主页投诉。"
+            "description": "按内容类型筛选，支持 community_post、community_comment、boya_material。使用 teacher_homepage 时读取教师主页投诉。"
           },
           {
             "in": "query",
@@ -1105,6 +1105,7 @@
             "name": "kind",
             "in": "query",
             "required": true,
+            "description": "内容类型。支持 course、mentor、reply、resource、community_post、community_comment、boya_material。",
             "schema": {
               "type": "string"
             }
@@ -2573,11 +2574,11 @@
           },
           "kind": {
             "type": "string",
-            "description": "Content kind: course, mentor, reply, or resource."
+            "description": "内容类型。支持 course、mentor、reply、resource、community_post、community_comment、boya_material。"
           },
           "mode": {
             "type": "string",
-            "description": "Resource policies use pending (manual review) and can configure blocked terms.",
+            "description": "resource 固定先审后发（pending）。community_post、community_comment 和 boya_material 默认 published，均支持按学校配置 published、pending、review。",
             "enum": [
               "published",
               "pending",
@@ -2694,7 +2695,7 @@
           },
           "content_kind": {
             "type": "string",
-            "description": "内容所属类型，例如课业资料 resource 或教师主页 teacher_homepage。"
+            "description": "内容所属类型，例如 resource、teacher_homepage、community_post、community_comment 或 boya_material。"
           },
           "previous_task_id": {
             "type": "string"
@@ -2809,7 +2810,10 @@
               "course",
               "mentor",
               "reply",
-              "resource"
+              "resource",
+              "community_post",
+              "community_comment",
+              "boya_material"
             ]
           },
           "title": {
@@ -2822,7 +2826,7 @@
           },
           "mode": {
             "type": "string",
-            "description": "Resource previews accept pending or use the effective manual review mode.",
+            "description": "resource 只接受 pending。社区类型可以预览任一模式。省略时使用当前有效策略。",
             "enum": [
               "published",
               "pending",
@@ -3292,6 +3296,18 @@
             "minimum": 0
           },
           "resource": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "community_post": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "community_comment": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "boya_material": {
             "type": "integer",
             "minimum": 0
           },

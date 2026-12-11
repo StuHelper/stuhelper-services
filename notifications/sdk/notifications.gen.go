@@ -269,15 +269,24 @@ func (e Box) Valid() bool {
 
 // Defines values for ContentApprovedTitlePayloadTargetKind.
 const (
-	ContentApprovedTitlePayloadTargetKindComment  ContentApprovedTitlePayloadTargetKind = "comment"
-	ContentApprovedTitlePayloadTargetKindResource ContentApprovedTitlePayloadTargetKind = "resource"
-	ContentApprovedTitlePayloadTargetKindReview   ContentApprovedTitlePayloadTargetKind = "review"
+	ContentApprovedTitlePayloadTargetKindBoyaMaterial     ContentApprovedTitlePayloadTargetKind = "boya_material"
+	ContentApprovedTitlePayloadTargetKindComment          ContentApprovedTitlePayloadTargetKind = "comment"
+	ContentApprovedTitlePayloadTargetKindCommunityComment ContentApprovedTitlePayloadTargetKind = "community_comment"
+	ContentApprovedTitlePayloadTargetKindCommunityPost    ContentApprovedTitlePayloadTargetKind = "community_post"
+	ContentApprovedTitlePayloadTargetKindResource         ContentApprovedTitlePayloadTargetKind = "resource"
+	ContentApprovedTitlePayloadTargetKindReview           ContentApprovedTitlePayloadTargetKind = "review"
 )
 
 // Valid indicates whether the value is a known member of the ContentApprovedTitlePayloadTargetKind enum.
 func (e ContentApprovedTitlePayloadTargetKind) Valid() bool {
 	switch e {
+	case ContentApprovedTitlePayloadTargetKindBoyaMaterial:
+		return true
 	case ContentApprovedTitlePayloadTargetKindComment:
+		return true
+	case ContentApprovedTitlePayloadTargetKindCommunityComment:
+		return true
+	case ContentApprovedTitlePayloadTargetKindCommunityPost:
 		return true
 	case ContentApprovedTitlePayloadTargetKindResource:
 		return true
@@ -407,15 +416,24 @@ func (e ContentDraftExpiringTitlePayloadType) Valid() bool {
 
 // Defines values for ContentRejectedTitlePayloadTargetKind.
 const (
-	ContentRejectedTitlePayloadTargetKindComment  ContentRejectedTitlePayloadTargetKind = "comment"
-	ContentRejectedTitlePayloadTargetKindResource ContentRejectedTitlePayloadTargetKind = "resource"
-	ContentRejectedTitlePayloadTargetKindReview   ContentRejectedTitlePayloadTargetKind = "review"
+	ContentRejectedTitlePayloadTargetKindBoyaMaterial     ContentRejectedTitlePayloadTargetKind = "boya_material"
+	ContentRejectedTitlePayloadTargetKindComment          ContentRejectedTitlePayloadTargetKind = "comment"
+	ContentRejectedTitlePayloadTargetKindCommunityComment ContentRejectedTitlePayloadTargetKind = "community_comment"
+	ContentRejectedTitlePayloadTargetKindCommunityPost    ContentRejectedTitlePayloadTargetKind = "community_post"
+	ContentRejectedTitlePayloadTargetKindResource         ContentRejectedTitlePayloadTargetKind = "resource"
+	ContentRejectedTitlePayloadTargetKindReview           ContentRejectedTitlePayloadTargetKind = "review"
 )
 
 // Valid indicates whether the value is a known member of the ContentRejectedTitlePayloadTargetKind enum.
 func (e ContentRejectedTitlePayloadTargetKind) Valid() bool {
 	switch e {
+	case ContentRejectedTitlePayloadTargetKindBoyaMaterial:
+		return true
 	case ContentRejectedTitlePayloadTargetKindComment:
+		return true
+	case ContentRejectedTitlePayloadTargetKindCommunityComment:
+		return true
+	case ContentRejectedTitlePayloadTargetKindCommunityPost:
 		return true
 	case ContentRejectedTitlePayloadTargetKindResource:
 		return true
@@ -479,15 +497,24 @@ func (e ContentRejectedTitlePayloadType) Valid() bool {
 
 // Defines values for ContentRemovedTitlePayloadTargetKind.
 const (
-	ContentRemovedTitlePayloadTargetKindComment  ContentRemovedTitlePayloadTargetKind = "comment"
-	ContentRemovedTitlePayloadTargetKindResource ContentRemovedTitlePayloadTargetKind = "resource"
-	ContentRemovedTitlePayloadTargetKindReview   ContentRemovedTitlePayloadTargetKind = "review"
+	ContentRemovedTitlePayloadTargetKindBoyaMaterial     ContentRemovedTitlePayloadTargetKind = "boya_material"
+	ContentRemovedTitlePayloadTargetKindComment          ContentRemovedTitlePayloadTargetKind = "comment"
+	ContentRemovedTitlePayloadTargetKindCommunityComment ContentRemovedTitlePayloadTargetKind = "community_comment"
+	ContentRemovedTitlePayloadTargetKindCommunityPost    ContentRemovedTitlePayloadTargetKind = "community_post"
+	ContentRemovedTitlePayloadTargetKindResource         ContentRemovedTitlePayloadTargetKind = "resource"
+	ContentRemovedTitlePayloadTargetKindReview           ContentRemovedTitlePayloadTargetKind = "review"
 )
 
 // Valid indicates whether the value is a known member of the ContentRemovedTitlePayloadTargetKind enum.
 func (e ContentRemovedTitlePayloadTargetKind) Valid() bool {
 	switch e {
+	case ContentRemovedTitlePayloadTargetKindBoyaMaterial:
+		return true
 	case ContentRemovedTitlePayloadTargetKindComment:
+		return true
+	case ContentRemovedTitlePayloadTargetKindCommunityComment:
+		return true
+	case ContentRemovedTitlePayloadTargetKindCommunityPost:
 		return true
 	case ContentRemovedTitlePayloadTargetKindResource:
 		return true
@@ -758,15 +785,18 @@ func (e InteractionLikeTitlePayloadType) Valid() bool {
 
 // Defines values for InteractionReplyTitlePayloadTargetKind.
 const (
-	InteractionReplyTitlePayloadTargetKindComment  InteractionReplyTitlePayloadTargetKind = "comment"
-	InteractionReplyTitlePayloadTargetKindResource InteractionReplyTitlePayloadTargetKind = "resource"
-	InteractionReplyTitlePayloadTargetKindReview   InteractionReplyTitlePayloadTargetKind = "review"
+	InteractionReplyTitlePayloadTargetKindComment          InteractionReplyTitlePayloadTargetKind = "comment"
+	InteractionReplyTitlePayloadTargetKindCommunityComment InteractionReplyTitlePayloadTargetKind = "community_comment"
+	InteractionReplyTitlePayloadTargetKindResource         InteractionReplyTitlePayloadTargetKind = "resource"
+	InteractionReplyTitlePayloadTargetKindReview           InteractionReplyTitlePayloadTargetKind = "review"
 )
 
 // Valid indicates whether the value is a known member of the InteractionReplyTitlePayloadTargetKind enum.
 func (e InteractionReplyTitlePayloadTargetKind) Valid() bool {
 	switch e {
 	case InteractionReplyTitlePayloadTargetKindComment:
+		return true
+	case InteractionReplyTitlePayloadTargetKindCommunityComment:
 		return true
 	case InteractionReplyTitlePayloadTargetKindResource:
 		return true
@@ -1497,7 +1527,10 @@ func (e SystemAccountTitlePayloadType) Valid() bool {
 // Defines values for SystemNoticeTitlePayloadTargetKind.
 const (
 	SystemNoticeTitlePayloadTargetKindBillingOrder               SystemNoticeTitlePayloadTargetKind = "billing_order"
+	SystemNoticeTitlePayloadTargetKindBoyaMaterial               SystemNoticeTitlePayloadTargetKind = "boya_material"
 	SystemNoticeTitlePayloadTargetKindComment                    SystemNoticeTitlePayloadTargetKind = "comment"
+	SystemNoticeTitlePayloadTargetKindCommunityComment           SystemNoticeTitlePayloadTargetKind = "community_comment"
+	SystemNoticeTitlePayloadTargetKindCommunityPost              SystemNoticeTitlePayloadTargetKind = "community_post"
 	SystemNoticeTitlePayloadTargetKindGroupMembership            SystemNoticeTitlePayloadTargetKind = "group_membership"
 	SystemNoticeTitlePayloadTargetKindModerationAppeal           SystemNoticeTitlePayloadTargetKind = "moderation_appeal"
 	SystemNoticeTitlePayloadTargetKindReport                     SystemNoticeTitlePayloadTargetKind = "report"
@@ -1517,7 +1550,13 @@ func (e SystemNoticeTitlePayloadTargetKind) Valid() bool {
 	switch e {
 	case SystemNoticeTitlePayloadTargetKindBillingOrder:
 		return true
+	case SystemNoticeTitlePayloadTargetKindBoyaMaterial:
+		return true
 	case SystemNoticeTitlePayloadTargetKindComment:
+		return true
+	case SystemNoticeTitlePayloadTargetKindCommunityComment:
+		return true
+	case SystemNoticeTitlePayloadTargetKindCommunityPost:
 		return true
 	case SystemNoticeTitlePayloadTargetKindGroupMembership:
 		return true
@@ -1707,7 +1746,10 @@ func (e SystemSecurityTitlePayloadType) Valid() bool {
 // Defines values for TargetKind.
 const (
 	TargetKindBillingOrder               TargetKind = "billing_order"
+	TargetKindBoyaMaterial               TargetKind = "boya_material"
 	TargetKindComment                    TargetKind = "comment"
+	TargetKindCommunityComment           TargetKind = "community_comment"
+	TargetKindCommunityPost              TargetKind = "community_post"
 	TargetKindGroupMembership            TargetKind = "group_membership"
 	TargetKindModerationAppeal           TargetKind = "moderation_appeal"
 	TargetKindReport                     TargetKind = "report"
@@ -1728,7 +1770,13 @@ func (e TargetKind) Valid() bool {
 	switch e {
 	case TargetKindBillingOrder:
 		return true
+	case TargetKindBoyaMaterial:
+		return true
 	case TargetKindComment:
+		return true
+	case TargetKindCommunityComment:
+		return true
+	case TargetKindCommunityPost:
 		return true
 	case TargetKindGroupMembership:
 		return true
@@ -2469,13 +2517,13 @@ type ContentApprovedTitlePayload struct {
 		// ContentId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
 		ContentId string `json:"content_id"`
 
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *ContentApprovedTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 	} `json:"title_params"`
 	Type ContentApprovedTitlePayloadType `json:"type"`
@@ -2504,7 +2552,7 @@ type ContentDraftExpiringTitlePayload struct {
 		// ContentId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
 		ContentId string `json:"content_id"`
 
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
@@ -2536,13 +2584,13 @@ type ContentRejectedTitlePayload struct {
 		// ContentId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
 		ContentId string `json:"content_id"`
 
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *ContentRejectedTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 
 		// ReasonCode 封闭原因码枚举，由客户端八语言字典翻译，禁止传入自由文本或审核员备注。
@@ -2574,13 +2622,13 @@ type ContentRemovedTitlePayload struct {
 		// ContentId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
 		ContentId string `json:"content_id"`
 
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *ContentRemovedTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 
 		// ReasonCode 封闭原因码枚举，由客户端八语言字典翻译，禁止传入自由文本或审核员备注。
@@ -2689,13 +2737,13 @@ type InteractionLikeTitlePayload struct {
 		// ContentId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
 		ContentId string `json:"content_id"`
 
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *InteractionLikeTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 	} `json:"title_params"`
 	Type InteractionLikeTitlePayloadType `json:"type"`
@@ -2724,13 +2772,13 @@ type InteractionReplyTitlePayload struct {
 		// ContentId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
 		ContentId string `json:"content_id"`
 
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *InteractionReplyTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 	} `json:"title_params"`
 	Type InteractionReplyTitlePayloadType `json:"type"`
@@ -3071,13 +3119,13 @@ type SystemAccountTitlePayload struct {
 	} `json:"target"`
 	TitleKey    SystemAccountTitlePayloadTitleKey `json:"title_key"`
 	TitleParams struct {
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *SystemAccountTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 
 		// ReferenceId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
@@ -3106,13 +3154,13 @@ type SystemNoticeTitlePayload struct {
 	} `json:"target"`
 	TitleKey    SystemNoticeTitlePayloadTitleKey `json:"title_key"`
 	TitleParams struct {
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *SystemNoticeTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 
 		// ReferenceId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。
@@ -3141,13 +3189,13 @@ type SystemSecurityTitlePayload struct {
 	} `json:"target"`
 	TitleKey    SystemSecurityTitlePayloadTitleKey `json:"title_key"`
 	TitleParams struct {
-		// ContentName 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。
+		// ContentName 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。
 		ContentName *string `json:"content_name,omitempty"`
 
 		// ContentNameState available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
 		ContentNameState *SystemSecurityTitlePayloadTitleParamsContentNameState `json:"content_name_state,omitempty"`
 
-		// ContextId 可访问评论所属的根评价 ID，用于打开讨论上下文。
+		// ContextId 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。
 		ContextId *string `json:"context_id,omitempty"`
 
 		// ReferenceId 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。

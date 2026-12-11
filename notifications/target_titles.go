@@ -103,7 +103,7 @@ func (s *Service) resolvePage(ctx context.Context, owner string, items []Notific
 		delete(item.TitleParams, "content_name_state")
 		delete(item.TitleParams, "context_id")
 		rule := titleCatalog[item.TitleKey]
-		if !slices.Contains(rule.ReadParameters, "content_name") || !slices.Contains([]string{"review", "comment", "resource"}, item.Target.Kind) {
+		if !slices.Contains(rule.ReadParameters, "content_name") || !slices.Contains([]string{"review", "comment", "resource", "community_post", "community_comment", "boya_material"}, item.Target.Kind) {
 			continue
 		}
 		name := strings.TrimSpace(resolved.Name)
@@ -126,7 +126,8 @@ func (s *Service) resolvePage(ctx context.Context, owner string, items []Notific
 		}
 		item.TitleParams["content_name"] = name
 		item.TitleParams["content_name_state"] = nameState
-		if item.Target.Kind == "comment" && state == "accessible" && slices.Contains(rule.ReadParameters, "context_id") {
+		if state == "accessible" && slices.Contains(rule.ReadParameters, "context_id") &&
+			slices.Contains([]string{"comment", "community_comment", "boya_material"}, item.Target.Kind) {
 			if contextID := strings.TrimSpace(resolved.ContextID); validContextID(contextID) {
 				item.TitleParams["context_id"] = contextID
 			}

@@ -7,6 +7,24 @@ import (
 	"strings"
 )
 
+const (
+	CommunityPostContentKind    = "community_post"
+	CommunityCommentContentKind = "community_comment"
+	BoyaMaterialContentKind     = "boya_material"
+)
+
+func communityContentKind(kind string) bool {
+	return kind == CommunityPostContentKind || kind == CommunityCommentContentKind || kind == BoyaMaterialContentKind
+}
+
+func policyContentKind(kind string) bool {
+	switch kind {
+	case "course", "mentor", "reply", "resource", CommunityPostContentKind, CommunityCommentContentKind, BoyaMaterialContentKind:
+		return true
+	}
+	return false
+}
+
 type PolicyPreviewInput struct {
 	SchoolID     string   `json:"school_id"`
 	Kind         string   `json:"kind"`
@@ -100,7 +118,7 @@ func effectivePolicy(t Transaction, school, kind string) (PolicyView, error) {
 
 func (s *Service) GetPolicy(ctx context.Context, p Principal, school, kind string) (PolicyView, error) {
 	var out PolicyView
-	if !keyOK(school) || !slices.Contains([]string{"course", "mentor", "reply", "resource"}, kind) {
+	if !keyOK(school) || !policyContentKind(kind) {
 		return out, ErrInput
 	}
 	if err := s.auth(ctx, p, "configure", school); err != nil {
@@ -112,7 +130,7 @@ func (s *Service) GetPolicy(ctx context.Context, p Principal, school, kind strin
 
 func (s *Service) PreviewPolicy(ctx context.Context, p Principal, in PolicyPreviewInput) (PolicyPreview, error) {
 	out := PolicyPreview{MatchedTerms: []string{}}
-	if !keyOK(in.SchoolID) || !slices.Contains([]string{"course", "mentor", "reply", "resource"}, in.Kind) || !textOK(in.Title, 500) || !textOK(in.Body, 16000) {
+	if !keyOK(in.SchoolID) || !policyContentKind(in.Kind) || !textOK(in.Title, 500) || !textOK(in.Body, 16000) {
 		return out, ErrInput
 	}
 	if in.Mode != nil && !validPolicyMode(in.Kind, *in.Mode) {

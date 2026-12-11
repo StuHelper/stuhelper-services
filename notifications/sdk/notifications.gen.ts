@@ -134,7 +134,7 @@ export interface components {
     schemas: {
         Target: {
             /** @enum {string} */
-            kind: "review" | "comment" | "resource" | "resource_request" | "report" | "moderation_appeal" | "verification_application" | "teacher_application" | "verification_credential" | "verification_removal_request" | "verification_operation" | "group_membership" | "storage_contribution" | "billing_order" | "teacher_homepage_request";
+            kind: "review" | "comment" | "resource" | "resource_request" | "report" | "moderation_appeal" | "verification_application" | "teacher_application" | "verification_credential" | "verification_removal_request" | "verification_operation" | "group_membership" | "storage_contribution" | "billing_order" | "teacher_homepage_request" | "community_comment" | "community_post" | "boya_material";
             id: string;
         };
         Notification: {
@@ -245,20 +245,20 @@ export interface components {
             type: "interaction";
             target: {
                 /** @enum {string} */
-                kind: "review" | "comment" | "resource";
+                kind: "review" | "comment" | "resource" | "community_comment";
                 id: string;
             };
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 content_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -276,14 +276,14 @@ export interface components {
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 content_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -295,20 +295,20 @@ export interface components {
             type: "business";
             target: {
                 /** @enum {string} */
-                kind: "review" | "comment" | "resource";
+                kind: "review" | "comment" | "resource" | "community_post" | "community_comment" | "boya_material";
                 id: string;
             };
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 content_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -320,21 +320,21 @@ export interface components {
             type: "business";
             target: {
                 /** @enum {string} */
-                kind: "review" | "comment" | "resource";
+                kind: "review" | "comment" | "resource" | "community_post" | "community_comment" | "boya_material";
                 id: string;
             };
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 content_id: string;
                 reason_code?: components["schemas"]["ReasonCode"];
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -346,21 +346,21 @@ export interface components {
             type: "business";
             target: {
                 /** @enum {string} */
-                kind: "review" | "comment" | "resource";
+                kind: "review" | "comment" | "resource" | "community_post" | "community_comment" | "boya_material";
                 id: string;
             };
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 content_id: string;
                 reason_code?: components["schemas"]["ReasonCode"];
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -642,7 +642,7 @@ export interface components {
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 content_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
@@ -839,20 +839,20 @@ export interface components {
             type: "business";
             target: {
                 /** @enum {string} */
-                kind: "review" | "comment" | "resource" | "resource_request" | "report" | "moderation_appeal" | "verification_application" | "teacher_application" | "verification_credential" | "verification_removal_request" | "verification_operation" | "group_membership" | "storage_contribution" | "billing_order";
+                kind: "review" | "comment" | "resource" | "resource_request" | "report" | "moderation_appeal" | "verification_application" | "teacher_application" | "verification_credential" | "verification_removal_request" | "verification_operation" | "group_membership" | "storage_contribution" | "billing_order" | "community_post" | "community_comment" | "boya_material";
                 id: string;
             };
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 reference_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name?: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state?: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -870,14 +870,14 @@ export interface components {
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 reference_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name?: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state?: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };
@@ -895,14 +895,14 @@ export interface components {
             title_params: {
                 /** @description 事件的业务对象引用。仅接受目录规定的标识符。禁止提交正文或个人敏感信息。 */
                 reference_id: string;
-                /** @description 当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。 */
+                /** @description 当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。 */
                 readonly content_name?: string;
                 /**
                  * @description available 为当前可读名称；inaccessible 表示已删除、下架或无权查看，统一显示内容不可用；unavailable 为依赖暂不可用。
                  * @enum {string}
                  */
                 readonly content_name_state?: "available" | "inaccessible" | "unavailable";
-                /** @description 可访问评论所属的根评价 ID，用于打开讨论上下文。 */
+                /** @description 可访问内容所属的讨论或博雅课程 ID，用于打开上下文。 */
                 readonly context_id?: string;
             };
         };

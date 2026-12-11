@@ -22,7 +22,7 @@ function buildParameterProperty(name, contract) {
       maxLength: 256,
       readOnly: true,
       description:
-        '当前可见的评价标题或资料标题。不可见和依赖故障时为空字符串；客户端按 content_name_state 使用本地化占位，不能回显缓存标题。仅 review、comment、resource 目标提供。',
+        '当前可见的内容标题。不可见和依赖故障时为空字符串，客户端按 content_name_state 使用本地化占位。',
     };
   }
   if (name === 'content_name_state') {
@@ -41,7 +41,7 @@ function buildParameterProperty(name, contract) {
       maxLength: 256,
       readOnly: true,
       description:
-        '可访问评论所属的根评价 ID，用于打开讨论上下文。',
+        '可访问内容所属的讨论或博雅课程 ID，用于打开上下文。',
     };
   }
   return {
@@ -87,7 +87,7 @@ export function synthesizeContract(sourceText) {
 
   for (const [key, rule] of Object.entries(catalogue)) {
     const readParameters = rule.read_parameters ?? [];
-    const requiredReadParameters = rule.target_kinds.every(kind => ['review', 'comment', 'resource'].includes(kind))
+    const requiredReadParameters = rule.target_kinds.every(kind => ['review', 'comment', 'resource', 'community_post', 'community_comment', 'boya_material'].includes(kind))
       ? readParameters.filter(name => name === 'content_name' || name === 'content_name_state')
       : [];
     const paramProperties = {};

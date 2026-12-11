@@ -1,7 +1,7 @@
 ---
 type: spec
 status: Accepted
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 # 站内通知
@@ -79,11 +79,11 @@ OpenAPI 的 TitleKey 是封闭枚举。x-title-catalog 提供键与类型、目�
 
 | 键 | 类型 | target.kind | title_params 必填参数 |
 | --- | --- | --- | --- |
-| notifications.interaction.reply | interaction | review, comment, resource | content_id |
+| notifications.interaction.reply | interaction | review, comment, resource, community_comment | content_id |
 | notifications.interaction.like | interaction | review, comment, resource | content_id |
-| notifications.content.approved | business | review, comment, resource | content_id |
-| notifications.content.rejected | business | review, comment, resource | content_id |
-| notifications.content.removed | business | review, comment, resource | content_id |
+| notifications.content.approved | business | review, comment, resource, community_post, community_comment, boya_material | content_id |
+| notifications.content.rejected | business | review, comment, resource, community_post, community_comment, boya_material | content_id |
+| notifications.content.removed | business | review, comment, resource, community_post, community_comment, boya_material | content_id |
 | notifications.content.draft_expiring | business | review | content_id |
 | notifications.resource_removal.approved | business | resource_request | request_id |
 | notifications.resource_removal.rejected | business | resource_request | request_id |
@@ -112,7 +112,7 @@ OpenAPI 的 TitleKey 是封闭枚举。x-title-catalog 提供键与类型、目�
 | notifications.billing.topup_review_required | business | billing_order | order_id |
 | notifications.billing.refund_completed | business | billing_order | order_id |
 | notifications.billing.refund_rejected | business | billing_order | order_id |
-| notifications.system.notice | business | review, comment, resource, resource_request, report, moderation_appeal, verification_application, teacher_application, verification_credential, verification_removal_request, verification_operation, group_membership, storage_contribution, billing_order | reference_id |
+| notifications.system.notice | business | review, comment, resource, community_post, community_comment, boya_material, resource_request, report, moderation_appeal, verification_application, teacher_application, verification_credential, verification_removal_request, verification_operation, group_membership, storage_contribution, billing_order | reference_id |
 | notifications.system.security | security | review, comment, resource, resource_request, report, moderation_appeal, verification_application, teacher_application, verification_credential, verification_removal_request, verification_operation, group_membership, storage_contribution, billing_order | reference_id |
 | notifications.system.account | account | review, comment, resource, resource_request, report, moderation_appeal, verification_application, teacher_application, verification_credential, verification_removal_request, verification_operation, group_membership, storage_contribution, billing_order | reference_id |
 
@@ -124,6 +124,9 @@ OpenAPI 的 TitleKey 是封闭枚举。x-title-catalog 提供键与类型、目�
 | --- | --- |
 | review | reviews 的评价详情 |
 | comment | reviews 的评论对象，可访问且取得根评价 ID 时附带 `context_id` |
+| community_post | 校园墙帖子详情 |
+| community_comment | 校园墙评论。可访问时使用 `context_id` 打开所属帖子 |
+| boya_material | 博雅资料图片。可访问时使用 `context_id` 打开所属博雅课程 |
 | resource | resources 的资料详情 |
 | resource_request | resources 的下架申请或投诉回执，进入本人资料申请结果 |
 | report | moderation 的举报回执，进入本人举报处理结果 |
@@ -225,9 +228,9 @@ relay 负责校验 CloudEvents 1.0、JSON 内容类型、获准来源、事件�
 
 ## 读取时补充内容名称
 
-读取通知时，允许名称解析的 review、comment、resource 目标在 `title_params` 中返回 `content_name` 与 `content_name_state`。所属模块的公开接口按当前权限提供名称。通知条目和聚合指纹只保存投递参数。
+读取通知时，允许名称解析的评价、资料和校园墙目标在 `title_params` 中返回 `content_name` 与 `content_name_state`。所属模块的公开接口按当前权限提供名称。通知条目和聚合指纹只保存投递参数。
 
-content_name_state 为 available 时，content_name 为当前评价标题或资料标题。回复采用根评价标题，空标题采用所属课程或教师目录名称。名称最多 256 个 Unicode 字符，不含控制字符。
+content_name_state 为 available 时，content_name 为当前可见内容的标题。回复采用根评价标题，空标题采用所属课程或教师目录名称。名称最多 256 个 Unicode 字符，不含控制字符。
 
 对象删除、下架或失去阅读权限时，状态为 inaccessible，名称为空。依赖失败或名称无效时为 unavailable，名称为空。前端分别使用本地化的“内容不可用”和“名称暂不可用”，避免重用缓存名称。
 
