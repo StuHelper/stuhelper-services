@@ -51,4 +51,22 @@ func TestFavoritesConditionalETagAndLiveAuth(t *testing.T) {
 	if wExport.Code != http.StatusOK || wExport.Header().Get("Cache-Control") != "no-store" || wExport.Header().Get("ETag") != "" {
 		t.Fatalf("export expected 200 no-store no-etag, got %d cc=%q etag=%q", wExport.Code, wExport.Header().Get("Cache-Control"), wExport.Header().Get("ETag"))
 	}
+
+	// Brand-new owner visiting /items before /folders must still receive a digest-backed ETag and 304.
+	hNew := httpapi.Handler{
+		Service:      x.s,
+		Authenticate: func(*http.Request) (string, error) { return "bob", nil },
+	}
+	wNew1 := httptest.NewRecorder()
+	hNew.ServeHTTP(wNew1, httptest.NewRequest(http.MethodGet, "/api/v1/favorites/items", nil))
+	if wNew1.Code != http.StatusOK || wNew1.Header().Get("Cache-Control") != "private, no-cache" || wNew1.Header().Get("ETag") == "" {
+		t.Fatalf("first GET /items expected 200 private,no-cache + ETag, got %d cc=%q etag=%q", wNew1.Code, wNew1.Header().Get("Cache-Control"), wNew1.Header().Get("ETag"))
+	}
+	reqNew2 := httptest.NewRequest(http.MethodGet, "/api/v1/favorites/items", nil)
+	reqNew2.Header.Set("If-None-Match", wNew1.Header().Get("ETag"))
+	wNew2 := httptest.NewRecorder()
+	hNew.ServeHTTP(wNew2, reqNew2)
+	if wNew2.Code != http.StatusNotModified || wNew2.Body.Len() != 0 {
+		t.Fatalf("second GET /items expected 304 empty body, got %d len=%d", wNew2.Code, wNew2.Body.Len())
+	}
 }

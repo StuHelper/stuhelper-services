@@ -99,21 +99,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					return
 				}
-				page, listErr := h.Service.ListFolders(ctx, owner, after, limit)
-				if listErr != nil {
-					failure(w, listErr)
-					return
-				}
-				if postRev, okPost, postErr := h.Service.OwnerRevision(ctx, owner); postErr == nil && okPost && postRev != "" {
-					if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, postRev, false, func() (any, error) {
-						return page, nil
-					}); err != nil {
-						failure(w, err)
-					}
-					return
-				}
-				out = page
-				break
 			}
 			out, e = h.Service.ListFolders(ctx, owner, after, limit)
 		case "items":
@@ -145,21 +130,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					return
 				}
-				page, listErr := h.Service.List(ctx, owner, filter)
-				if listErr != nil {
-					failure(w, listErr)
-					return
-				}
-				if postRev, okPost, postErr := h.Service.OwnerRevision(ctx, owner); postErr == nil && okPost && postRev != "" {
-					if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, postRev, false, func() (any, error) {
-						return page, nil
-					}); err != nil {
-						failure(w, err)
-					}
-					return
-				}
-				out = page
-				break
 			}
 			out, e = h.Service.List(ctx, owner, filter)
 		case "export":
