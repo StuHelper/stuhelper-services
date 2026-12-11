@@ -43,8 +43,9 @@ func (r *Repository) OwnerRevision(ctx context.Context, owner string) (string, e
 		return "", m.WithReason(m.ErrForbidden, m.ReasonOwnerClosed)
 	}
 	if row.FolderCount == 0 && row.FolderRev == 0 && row.ItemCount == 0 && row.ItemRev == 0 {
-		// First read initializes the owner's single default folder at revision 1.
-		return "fav:1:1:0:0:0", nil
+		// Owner's default folder has not been materialized yet; let the first read create it
+		// before emitting a digest-bearing ETag.
+		return "", nil
 	}
-	return fmt.Sprintf("fav:%d:%d:%d:%d:%d", row.FolderCount, row.FolderRev, row.ItemCount, row.ItemRev, row.ClosedCount), nil
+	return fmt.Sprintf("fav:%d:%d:%d:%d:%d:%d:%d", row.FolderCount, row.FolderRev, row.FolderDigest, row.ItemCount, row.ItemRev, row.ItemDigest, row.ClosedCount), nil
 }

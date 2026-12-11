@@ -35,7 +35,7 @@ func createScopedRole(t *testing.T, pool *pgxpool.Pool, prefix, grants string) s
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := pool.Exec(ctx, fmt.Sprintf("REVOKE ALL ON ALL TABLES IN SCHEMA information_query FROM %s; REVOKE ALL ON ALL SEQUENCES IN SCHEMA information_query FROM %s; REVOKE ALL ON SCHEMA information_query FROM %s; DROP ROLE IF EXISTS %s;", role, role, role, role)); err != nil {
+		if _, err := pool.Exec(ctx, fmt.Sprintf("REVOKE ALL ON ALL TABLES IN SCHEMA information_query FROM %s; REVOKE ALL ON ALL SEQUENCES IN SCHEMA information_query FROM %s; REVOKE ALL ON ALL FUNCTIONS IN SCHEMA information_query FROM %s; REVOKE ALL ON SCHEMA information_query FROM %s; DROP ROLE IF EXISTS %s;", role, role, role, role, role)); err != nil {
 			t.Errorf("cleanup database fixture: %v", err)
 		}
 	})
@@ -237,7 +237,7 @@ func TestBoundedPruneAndMaintenancePrivileges(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	maintRole := createScopedRole(t, pool, "iq_maintenance", `GRANT USAGE ON SCHEMA information_query TO $ROLE; GRANT SELECT,DELETE ON information_query.audit TO $ROLE;`)
+	maintRole := createScopedRole(t, pool, "iq_maintenance", `GRANT USAGE ON SCHEMA information_query TO $ROLE; GRANT SELECT,DELETE ON information_query.audit TO $ROLE; GRANT EXECUTE ON FUNCTION information_query.audit_is_held(bigint, text, jsonb) TO $ROLE;`)
 	runtimeRole := createScopedRole(t, pool, "iq_prune_runtime", `GRANT USAGE ON SCHEMA information_query TO $ROLE; GRANT SELECT,INSERT ON information_query.audit,information_query.audit_scopes TO $ROLE;`)
 	makePool := func(role string) *pgxpool.Pool {
 		cfg, e := pgxpool.ParseConfig(dsn)
@@ -903,7 +903,7 @@ func TestAuditLegalHoldExclusionReleaseAndRoleIsolation(t *testing.T) {
 	}
 
 	governanceRole := createScopedRole(t, pool, "iq_hold_governance", `GRANT USAGE ON SCHEMA information_query TO $ROLE; GRANT SELECT,INSERT,UPDATE ON information_query.audit_holds TO $ROLE; GRANT USAGE ON SEQUENCE information_query.audit_holds_id_seq TO $ROLE;`)
-	maintenanceRole := createScopedRole(t, pool, "iq_hold_maint", `GRANT USAGE ON SCHEMA information_query TO $ROLE; GRANT SELECT,DELETE ON information_query.audit TO $ROLE;`)
+	maintenanceRole := createScopedRole(t, pool, "iq_hold_maint", `GRANT USAGE ON SCHEMA information_query TO $ROLE; GRANT SELECT,DELETE ON information_query.audit TO $ROLE; GRANT EXECUTE ON FUNCTION information_query.audit_is_held(bigint, text, jsonb) TO $ROLE;`)
 	makePool := func(role string) *pgxpool.Pool {
 		cfg, err := pgxpool.ParseConfig(dsn)
 		if err != nil {
@@ -1189,7 +1189,7 @@ func TestPendingStatsBoundedBacklogAndOldestTimestamp(t *testing.T) {
 		}
 	}
 
-	_, e = pool.Exec(ctx, `CREATE ROLE iq_stats_maintenance NOLOGIN; GRANT USAGE ON SCHEMA information_query TO iq_stats_maintenance; GRANT SELECT,DELETE ON information_query.audit TO iq_stats_maintenance;`)
+	_, e = pool.Exec(ctx, `CREATE ROLE iq_stats_maintenance NOLOGIN; GRANT USAGE ON SCHEMA information_query TO iq_stats_maintenance; GRANT SELECT,DELETE ON information_query.audit TO iq_stats_maintenance; GRANT EXECUTE ON FUNCTION information_query.audit_is_held(bigint, text, jsonb) TO iq_stats_maintenance;`)
 	if e != nil {
 		t.Fatal(e)
 	}

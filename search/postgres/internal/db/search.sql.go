@@ -402,16 +402,20 @@ SELECT
   COALESCE((SELECT ready FROM search.state WHERE id = true), false)::boolean AS ready,
   (SELECT count(*) FROM search.documents)::bigint AS doc_count,
   COALESCE((SELECT sum(revision) FROM search.documents), 0)::bigint AS doc_rev_sum,
+  COALESCE((SELECT bit_xor(hashtextextended(source || ':' || kind || ':' || id || ':' || revision::text, 0)) FROM search.documents), 0)::bigint AS doc_digest,
   (SELECT count(*) FROM search.activities)::bigint AS act_count,
-  COALESCE((SELECT sum(revision) FROM search.activities), 0)::bigint AS act_rev_sum
+  COALESCE((SELECT sum(revision) FROM search.activities), 0)::bigint AS act_rev_sum,
+  COALESCE((SELECT bit_xor(hashtextextended(source || ':' || id || ':' || day::text || ':' || revision::text, 0)) FROM search.activities), 0)::bigint AS act_digest
 `
 
 type GetIndexRevisionRow struct {
 	Ready     bool
 	DocCount  int64
 	DocRevSum int64
+	DocDigest int64
 	ActCount  int64
 	ActRevSum int64
+	ActDigest int64
 }
 
 func (q *Queries) GetIndexRevision(ctx context.Context) (GetIndexRevisionRow, error) {
@@ -421,8 +425,10 @@ func (q *Queries) GetIndexRevision(ctx context.Context) (GetIndexRevisionRow, er
 		&i.Ready,
 		&i.DocCount,
 		&i.DocRevSum,
+		&i.DocDigest,
 		&i.ActCount,
 		&i.ActRevSum,
+		&i.ActDigest,
 	)
 	return i, err
 }

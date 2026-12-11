@@ -314,8 +314,10 @@ WHERE status IN ('pending', 'delivering', 'dead_letter');
 SELECT
     (SELECT count(*) FROM favorites.folders AS f WHERE f.owner_key = $1::text)::bigint AS folder_count,
     COALESCE((SELECT sum(f.revision) FROM favorites.folders AS f WHERE f.owner_key = $1::text), 0)::bigint AS folder_rev,
+    COALESCE((SELECT bit_xor(hashtextextended(f.id || ':' || f.revision::text || ':' || f.position::text || ':' || f.name, 0)) FROM favorites.folders AS f WHERE f.owner_key = $1::text), 0)::bigint AS folder_digest,
     (SELECT count(*) FROM favorites.items AS i WHERE i.owner_key = $1::text)::bigint AS item_count,
     COALESCE((SELECT sum(i.revision) FROM favorites.items AS i WHERE i.owner_key = $1::text), 0)::bigint AS item_rev,
+    COALESCE((SELECT bit_xor(hashtextextended(i.id || ':' || i.revision::text || ':' || i.folder_id || ':' || i.canonical_target_id, 0)) FROM favorites.items AS i WHERE i.owner_key = $1::text), 0)::bigint AS item_digest,
     (SELECT count(*) FROM favorites.owners AS o WHERE o.owner_key = $1::text AND o.closure_id IS NOT NULL)::bigint AS closed_count;
 
 -- name: EnqueueActivityOutboxBatch :exec

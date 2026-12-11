@@ -36,19 +36,23 @@ func New(repo Repository, resolver Resolver, config Config, now func() time.Time
 }
 
 type ownerRevisionReader interface {
-	OwnerRevision(context.Context, string) (string, error)
+	OwnerRevision(context.Context, string, RetentionCutoffs) (string, error)
 }
 
 // OwnerRevision returns a lightweight per-owner revision token for conditional HTTP 304 checks.
 func (s *Service) OwnerRevision(ctx context.Context, owner string) (string, bool, error) {
-	if !valid(owner, 128) || s.repo == nil {
+	if !valid(owner, 256) || s.repo == nil {
 		return "", false, nil
 	}
 	reader, ok := s.repo.(ownerRevisionReader)
 	if !ok {
 		return "", false, nil
 	}
-	rev, err := reader.OwnerRevision(ctx, owner)
+	window, err := s.durations(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	rev, err := reader.OwnerRevision(ctx, owner, window.cutoffs(s.now().UTC()))
 	if err != nil {
 		return "", false, err
 	}

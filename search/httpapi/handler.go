@@ -86,17 +86,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Cursor:    q.Get("cursor"),
 			Limit:     limit,
 		}
-		if params.Cursor == "" && params.Limit >= 1 && params.Limit <= 100 && params.Query != "" && len(params.Query) <= 200 && (params.Sort == "" || params.Sort == "relevance" || params.Sort == "recent") && (params.Kind == "" || params.Kind == "school" || params.Kind == "course" || params.Kind == "teacher" || params.Kind == "review" || params.Kind == "resource") {
-			if rev, okRev, revErr := h.Service.IndexRevision(r.Context()); revErr == nil && okRev {
-				if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
-					return h.Service.SearchWithParams(r.Context(), user, params)
-				}); err != nil {
-					fail(w, r, err)
-				}
-				return
-			}
+		payload, err := h.Service.SearchEncoded(r.Context(), user, params)
+		if err != nil {
+			fail(w, r, err)
+			return
 		}
-		out, e = h.Service.SearchWithParams(r.Context(), user, params)
+		transport.RespondConditionalBytes(w, r, r.URL.Path+"\x00"+user+"\x00"+r.URL.RawQuery, false, payload)
+		return
 	case "/api/v1/search/popular":
 		payload, err := h.Service.PopularEncoded(r.Context(), user, s.PopularParams{
 			Kind:     q.Get("kind"),
