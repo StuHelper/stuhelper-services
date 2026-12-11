@@ -63,7 +63,7 @@ func (r *Repository) IndexRevision(ctx context.Context) (string, bool, error) {
 	if !row.Ready {
 		return "", false, nil
 	}
-	return fmt.Sprintf("srch:%d:%d:%d:%d", row.DocCount, row.DocRevSum, row.ActCount, row.ActRevSum), true, nil
+	return fmt.Sprintf("srch:%d:%d:%d:%d:%d:%d", row.DocCount, row.DocRevSum, row.DocDigest, row.ActCount, row.ActRevSum, row.ActDigest), true, nil
 }
 
 func (r *Repository) CursorKey(ctx context.Context) ([]byte, error) {

@@ -151,6 +151,26 @@ func writePopularItemDigest(h hash.Hash, it Item) {
 	}
 }
 
+// SearchEncoded runs SearchWithParams (including live per-viewer source
+// authorization and revocation checks) and returns a pre-encoded conditional
+// payload whose ETag digest reflects the live-filtered result set.
+func (s *Service) SearchEncoded(ctx context.Context, user string, params SearchParams) (transport.EncodedPayload, error) {
+	page, err := s.SearchWithParams(ctx, user, params)
+	if err != nil {
+		return transport.EncodedPayload{}, err
+	}
+	h := sha256.New()
+	writeLenPrefixedField(h, page.NextCursor)
+	_, _ = h.Write([]byte(strconv.Itoa(len(page.Items))))
+	_, _ = h.Write([]byte{'['})
+	for _, it := range page.Items {
+		writePopularItemDigest(h, it)
+	}
+	_, _ = h.Write([]byte{']'})
+	sig := hex.EncodeToString(h.Sum(nil))
+	return transport.EncodeJSONPayload("srch:"+sig, page)
+}
+
 // PopularEncoded serves GET /api/v1/search/popular through the L3 ReadThroughCache
 // after executing live per-viewer authorization so revoked items never leak while
 // repeated conditional requests skip ranking persistence, cursor sealing, and JSON encoding.

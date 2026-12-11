@@ -43,8 +43,18 @@ func (r *Repository) OwnerRevision(ctx context.Context, owner string) (string, e
 		return "", m.WithReason(m.ErrForbidden, m.ReasonOwnerClosed)
 	}
 	if row.FolderCount == 0 && row.FolderRev == 0 && row.ItemCount == 0 && row.ItemRev == 0 {
-		// First read initializes the owner's single default folder at revision 1.
-		return "fav:1:1:0:0:0", nil
+		// Materialize the owner's default folder once on first read so the revision token
+		// immediately carries a stable row digest and supports conditional 304 short-circuiting.
+		if err := r.Transaction(ctx, owner, func(m.Transaction) error { return nil }); err != nil {
+			return "", err
+		}
+		row, err = db.New(r.Pool).GetOwnerRevision(ctx, owner)
+		if err != nil {
+			return "", safe(err)
+		}
+		if row.ClosedCount > 0 {
+			return "", m.WithReason(m.ErrForbidden, m.ReasonOwnerClosed)
+		}
 	}
-	return fmt.Sprintf("fav:%d:%d:%d:%d:%d", row.FolderCount, row.FolderRev, row.ItemCount, row.ItemRev, row.ClosedCount), nil
+	return fmt.Sprintf("fav:%d:%d:%d:%d:%d:%d:%d", row.FolderCount, row.FolderRev, row.FolderDigest, row.ItemCount, row.ItemRev, row.ItemDigest, row.ClosedCount), nil
 }

@@ -45,18 +45,22 @@ func (r *Repository) Migrate(ctx context.Context) error {
 }
 
 // OwnerRevision returns a lightweight per-owner revision token for conditional HTTP 304 checks.
-func (r *Repository) OwnerRevision(ctx context.Context, owner string) (string, error) {
+func (r *Repository) OwnerRevision(ctx context.Context, owner string, cutoffs n.RetentionCutoffs) (string, error) {
 	if r == nil || r.Pool == nil {
 		return "", n.UnavailableError{Reason: n.ReasonDatabaseNil}
 	}
-	row, err := db.New(r.Pool).GetOwnerRevision(ctx, owner)
+	row, err := db.New(r.Pool).GetOwnerRevision(ctx, db.GetOwnerRevisionParams{
+		Column1: owner,
+		Column2: ts(cutoffs.Read),
+		Column3: ts(cutoffs.Unread),
+	})
 	if err != nil {
 		return "", safe(err)
 	}
 	if row.ClosedCount > 0 {
 		return "", n.ErrForbidden
 	}
-	return fmt.Sprintf("ntf:%d:%d:%d:%d:%d:%d", row.ItemCount, row.UnreadCount, row.AggSum, row.LatestUpdatedAt.Time.UTC().UnixNano(), row.PrefBits, row.ClosedCount), nil
+	return fmt.Sprintf("ntf:%d:%d:%d:%d:%d:%d:%d", row.ItemCount, row.UnreadCount, row.AggSum, row.LatestUpdatedAt.Time.UTC().UnixNano(), row.ItemDigest, row.PrefBits, row.ClosedCount), nil
 }
 
 func (r *Repository) pool() (*pgxpool.Pool, error) {

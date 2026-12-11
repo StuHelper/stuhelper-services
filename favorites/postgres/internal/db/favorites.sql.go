@@ -571,17 +571,21 @@ const getOwnerRevision = `-- name: GetOwnerRevision :one
 SELECT
     (SELECT count(*) FROM favorites.folders AS f WHERE f.owner_key = $1::text)::bigint AS folder_count,
     COALESCE((SELECT sum(f.revision) FROM favorites.folders AS f WHERE f.owner_key = $1::text), 0)::bigint AS folder_rev,
+    COALESCE((SELECT bit_xor(hashtextextended(f.id || ':' || f.revision::text || ':' || f.position::text || ':' || f.name, 0)) FROM favorites.folders AS f WHERE f.owner_key = $1::text), 0)::bigint AS folder_digest,
     (SELECT count(*) FROM favorites.items AS i WHERE i.owner_key = $1::text)::bigint AS item_count,
     COALESCE((SELECT sum(i.revision) FROM favorites.items AS i WHERE i.owner_key = $1::text), 0)::bigint AS item_rev,
+    COALESCE((SELECT bit_xor(hashtextextended(i.id || ':' || i.revision::text || ':' || i.folder_id || ':' || i.canonical_target_id, 0)) FROM favorites.items AS i WHERE i.owner_key = $1::text), 0)::bigint AS item_digest,
     (SELECT count(*) FROM favorites.owners AS o WHERE o.owner_key = $1::text AND o.closure_id IS NOT NULL)::bigint AS closed_count
 `
 
 type GetOwnerRevisionRow struct {
-	FolderCount int64
-	FolderRev   int64
-	ItemCount   int64
-	ItemRev     int64
-	ClosedCount int64
+	FolderCount  int64
+	FolderRev    int64
+	FolderDigest int64
+	ItemCount    int64
+	ItemRev      int64
+	ItemDigest   int64
+	ClosedCount  int64
 }
 
 func (q *Queries) GetOwnerRevision(ctx context.Context, dollar_1 string) (GetOwnerRevisionRow, error) {
@@ -590,8 +594,10 @@ func (q *Queries) GetOwnerRevision(ctx context.Context, dollar_1 string) (GetOwn
 	err := row.Scan(
 		&i.FolderCount,
 		&i.FolderRev,
+		&i.FolderDigest,
 		&i.ItemCount,
 		&i.ItemRev,
+		&i.ItemDigest,
 		&i.ClosedCount,
 	)
 	return i, err

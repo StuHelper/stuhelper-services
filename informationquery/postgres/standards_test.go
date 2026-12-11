@@ -62,8 +62,15 @@ func TestInformationQueryGooseMigrationsFreshIdempotentLegacyAndChecksum(t *test
 		if err := p.QueryRow(ctx, `SELECT count(*) FROM information_query.goose_db_version WHERE version_id > 0 AND is_applied`).Scan(&count); err != nil {
 			t.Fatalf("goose_db_version query: %v", err)
 		}
-		if count != 6 {
-			t.Fatalf("expected 6 applied migrations, got %d", count)
+		if count != 7 {
+			t.Fatalf("expected 7 applied migrations, got %d", count)
+		}
+		var publicExec bool
+		if err := p.QueryRow(ctx, `SELECT has_function_privilege('public', 'information_query.audit_is_held(bigint,text,jsonb)', 'EXECUTE')`).Scan(&publicExec); err != nil {
+			t.Fatalf("public execute privilege query: %v", err)
+		}
+		if publicExec {
+			t.Fatal("PUBLIC must not retain EXECUTE privilege on information_query.audit_is_held")
 		}
 		tamperedFS := fstest.MapFS{}
 		entries, err := os.ReadDir("migrations")

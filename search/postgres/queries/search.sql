@@ -573,5 +573,7 @@ SELECT
   COALESCE((SELECT ready FROM search.state WHERE id = true), false)::boolean AS ready,
   (SELECT count(*) FROM search.documents)::bigint AS doc_count,
   COALESCE((SELECT sum(revision) FROM search.documents), 0)::bigint AS doc_rev_sum,
+  COALESCE((SELECT bit_xor(hashtextextended(source || ':' || kind || ':' || id || ':' || revision::text, 0)) FROM search.documents), 0)::bigint AS doc_digest,
   (SELECT count(*) FROM search.activities)::bigint AS act_count,
-  COALESCE((SELECT sum(revision) FROM search.activities), 0)::bigint AS act_rev_sum;
+  COALESCE((SELECT sum(revision) FROM search.activities), 0)::bigint AS act_rev_sum,
+  COALESCE((SELECT bit_xor(hashtextextended(source || ':' || id || ':' || day::text || ':' || revision::text, 0)) FROM search.activities), 0)::bigint AS act_digest;

@@ -237,9 +237,10 @@ LIMIT $7;
 
 -- name: GetOwnerRevision :one
 SELECT
-  (SELECT count(*) FROM notifications.items AS i WHERE i.owner = $1::text)::bigint AS item_count,
-  (SELECT count(*) FROM notifications.items AS i WHERE i.owner = $1::text AND i.read_at IS NULL)::bigint AS unread_count,
-  COALESCE((SELECT sum(i.count) FROM notifications.items AS i WHERE i.owner = $1::text), 0)::bigint AS agg_sum,
-  COALESCE((SELECT max(i.updated_at) FROM notifications.items AS i WHERE i.owner = $1::text), 'epoch'::timestamptz)::timestamptz AS latest_updated_at,
+  (SELECT count(*) FROM notifications.items AS i WHERE i.owner = $1::text AND ((i.read_at IS NULL AND i.created_at > $3::timestamptz) OR (i.read_at IS NOT NULL AND i.read_at > $2::timestamptz)))::bigint AS item_count,
+  (SELECT count(*) FROM notifications.items AS i WHERE i.owner = $1::text AND i.read_at IS NULL AND i.created_at > $3::timestamptz)::bigint AS unread_count,
+  COALESCE((SELECT sum(i.count) FROM notifications.items AS i WHERE i.owner = $1::text AND ((i.read_at IS NULL AND i.created_at > $3::timestamptz) OR (i.read_at IS NOT NULL AND i.read_at > $2::timestamptz))), 0)::bigint AS agg_sum,
+  COALESCE((SELECT max(i.updated_at) FROM notifications.items AS i WHERE i.owner = $1::text AND ((i.read_at IS NULL AND i.created_at > $3::timestamptz) OR (i.read_at IS NOT NULL AND i.read_at > $2::timestamptz))), 'epoch'::timestamptz)::timestamptz AS latest_updated_at,
+  COALESCE((SELECT bit_xor(hashtextextended(i.id::text || ':' || i.count::text || ':' || COALESCE(i.read_at::text, '') || ':' || i.updated_at::text, 0)) FROM notifications.items AS i WHERE i.owner = $1::text AND ((i.read_at IS NULL AND i.created_at > $3::timestamptz) OR (i.read_at IS NOT NULL AND i.read_at > $2::timestamptz))), 0)::bigint AS item_digest,
   COALESCE((SELECT CASE WHEN p.reply_enabled THEN 2 ELSE 0 END + CASE WHEN p.like_enabled THEN 1 ELSE 0 END FROM notifications.preferences AS p WHERE p.owner = $1::text), -1)::bigint AS pref_bits,
   (SELECT count(*) FROM notifications.closed_owners AS c WHERE c.owner = $1::text)::bigint AS closed_count;
