@@ -332,3 +332,41 @@ func TestCommentContextIDAndReasonCodeReadBehavior(t *testing.T) {
 		t.Fatal("context_id persisted in database", persisted, err)
 	}
 }
+
+func TestCommunityReplyNotificationResolvesCurrentPostAndKeepsIdentitiesPrivate(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	batch := &titleBatch{state: "accessible", name: "合成校园墙帖子", contextID: "p-synthetic"}
+	service, err := n.New(&postgres.Repository{Pool: f.adminPool}, batch, n.Config{ReadRetention: 24 * time.Hour,
+		UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second},
+		func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := n.Event{Source: "community", ID: "synthetic-reply-event", Subject: "comment/c-synthetic", EventType: "community.reply.v1",
+		Revision: 1, Recipients: []string{"private-synthetic-recipient"}, Type: "interaction",
+		Target: n.Target{Kind: "community_comment", ID: "c-synthetic"}, TitleKey: "notifications.interaction.reply",
+		TitleParams: map[string]string{"content_id": "c-synthetic"}}
+	for range 2 {
+		if _, err := service.Consume(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := service.ListFiltered(ctx, event.Recipients[0], n.ListQuery{Limit: 10})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("notification list = %+v, %v", page, err)
+	}
+	got := page.Items[0]
+	if got.TitleParams["context_id"] != "p-synthetic" || got.TitleParams["content_name"] != batch.name || got.Count != 1 {
+		t.Fatalf("notification replay and projection: %+v", got)
+	}
+	body, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(body), event.Recipients[0]) {
+		t.Fatalf("private recipient appeared in notification: %s, %v", body, err)
+	}
+	batch.state = "inaccessible"
+	page, err = service.ListFiltered(ctx, event.Recipients[0], n.ListQuery{Limit: 10})
+	if err != nil || len(page.Items) != 1 || page.Items[0].TitleParams["content_name"] != "" || page.Items[0].TitleParams["context_id"] != "" {
+		t.Fatalf("restricted notification target: %+v, %v", page, err)
+	}
+}

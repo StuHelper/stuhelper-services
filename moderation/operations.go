@@ -24,11 +24,14 @@ type TaskPage struct {
 }
 
 type QueueContentCounts struct {
-	Course          int `json:"course"`
-	Mentor          int `json:"mentor"`
-	Reply           int `json:"reply"`
-	Resource        int `json:"resource"`
-	TeacherHomepage int `json:"teacher_homepage,omitempty"`
+	Course           int `json:"course"`
+	Mentor           int `json:"mentor"`
+	Reply            int `json:"reply"`
+	Resource         int `json:"resource"`
+	TeacherHomepage  int `json:"teacher_homepage,omitempty"`
+	CommunityPost    int `json:"community_post,omitempty"`
+	CommunityComment int `json:"community_comment,omitempty"`
+	BoyaMaterial     int `json:"boya_material,omitempty"`
 }
 
 type QueueRequestCounts struct {
@@ -101,7 +104,7 @@ func (s *Service) FilteredPage(ctx context.Context, p Principal, f TaskFilter) (
 	if f.Kind != "" && !slices.Contains([]string{"review", "report", "edit_request", "delete_request", "appeal"}, f.Kind) {
 		return out, ErrInput
 	}
-	if f.ContentKind != "" && !slices.Contains([]string{"course", "mentor", "reply", "resource", TeacherHomepageContentKind}, f.ContentKind) {
+	if f.ContentKind != "" && f.ContentKind != TeacherHomepageContentKind && !policyContentKind(f.ContentKind) {
 		return out, ErrInput
 	}
 	if !validCategory(f.Category) {

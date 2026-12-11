@@ -2,6 +2,7 @@ package moderation
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -136,6 +137,9 @@ func validateDecisionTarget(object Object, task Task, d Decision) error {
 		return withReason(ErrInput, "invalid_parameter")
 	}
 	if object.Kind != "resource" && d.Action == "reject" {
+		return withReason(ErrInput, "invalid_parameter")
+	}
+	if communityContentKind(object.Kind) && task.Submission.Kind == "review" && !slices.Contains([]string{"publish", "hide", "delete"}, d.Action) {
 		return withReason(ErrInput, "invalid_parameter")
 	}
 	if task.ContentKind == TeacherHomepageContentKind &&
@@ -449,7 +453,7 @@ func (s *Service) Cleanup(ctx context.Context, limit int) error {
 
 // Check is read-only. Pending content is handed off by the content module's outbox.
 func (s *Service) Check(ctx context.Context, school, kind, title, body string) (string, error) {
-	if !slices.Contains([]string{"course", "mentor", "reply", "resource"}, kind) {
+	if !policyContentKind(kind) {
 		return "", ErrInput
 	}
 	var policy Policy
@@ -539,7 +543,7 @@ func (s *Service) Submit(ctx context.Context, p Principal, key string, in Submis
 // Track accepts a durable content event, without copying full content into public records.
 func (s *Service) Track(ctx context.Context, eventID string, object Object) (TaskView, error) {
 	var out TaskView
-	if !keyOK(eventID) || !keyOK(object.ID) || teacherHomepageObjectID(object.ID) || !keyOK(object.SchoolID) || strings.TrimSpace(object.Owner) == "" || !textOK(object.Owner, 256) || object.Revision < 1 || (object.Kind != "" && !slices.Contains([]string{"course", "mentor", "reply", "resource"}, object.Kind)) {
+	if !keyOK(eventID) || !keyOK(object.ID) || teacherHomepageObjectID(object.ID) || !keyOK(object.SchoolID) || strings.TrimSpace(object.Owner) == "" || !textOK(object.Owner, 256) || object.Revision < 1 || (object.Kind != "" && !policyContentKind(object.Kind)) {
 		return out, withReason(ErrInput, "invalid_parameter")
 	}
 	id := digest([]string{"content", eventID})
@@ -647,6 +651,7 @@ func (s *Service) Decide(ctx context.Context, p Principal, id, key string, in De
 	in.Decision = d
 	rk := digest([]string{p.Subject, "decide", id, key})
 	h := digest(in)
+	var scopeDenied error
 	err := s.tx(ctx, func(t Transaction) error {
 		initial, e := t.Task(id)
 		if e != nil {
@@ -663,6 +668,14 @@ func (s *Service) Decide(ctx context.Context, p Principal, id, key string, in De
 			return e
 		}
 		if e = s.auth(ctx, p, "manage", task.SchoolID); e != nil {
+			if p.Subject != "" && errors.Is(e, ErrForbidden) && communityContentKind(task.ContentKind) {
+				scopeDenied = e
+				var eventID [32]byte
+				_, _ = rand.Read(eventID[:])
+				return t.Event(Event{ID: hex.EncodeToString(eventID[:]), Type: "moderation.decision_denied.v1",
+					Subject: "task/" + task.ID, SchoolID: task.SchoolID, Actor: p.Subject, Revision: task.Revision,
+					Reason: "insufficient_scope", Result: "denied", At: s.now()})
+			}
 			return e
 		}
 		cached, ok, e := replay(t, rk, h, s.now())
@@ -761,13 +774,16 @@ func (s *Service) Decide(ctx context.Context, p Principal, id, key string, in De
 		}
 		return nil
 	})
+	if err == nil && scopeDenied != nil {
+		return out, scopeDenied
+	}
 	return out, err
 }
 func (s *Service) SetPolicy(ctx context.Context, p Principal, key string, policy Policy) error {
 	if !keyOK(key) {
 		return withReason(ErrInput, "invalid_parameter")
 	}
-	if !keyOK(policy.SchoolID) || !slices.Contains([]string{"course", "mentor", "reply", "resource"}, policy.Kind) || !validPolicyMode(policy.Kind, policy.Mode) {
+	if !keyOK(policy.SchoolID) || !policyContentKind(policy.Kind) || !validPolicyMode(policy.Kind, policy.Mode) {
 		return withReason(ErrInput, "invalid_parameter")
 	}
 	normalized, err := normalizeBlockedTerms(policy.BlockedTerms)

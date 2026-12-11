@@ -31,6 +31,8 @@ capability_requires:
     - id: identity
       api: 1
 scenario_tests:
+  SOC-03:
+    - target_titles_test.go#TestCommunityReplyNotificationResolvesCurrentPostAndKeepsIdentitiesPrivate
   NT-01:
     - integration_test.go#TestConcurrentDeliveryAggregationPreferencesAndCleanup
     - b01_filter_test.go#TestBoxTypeUnreadFilteringSummaryAndScopedMarkAllRead

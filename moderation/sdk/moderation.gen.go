@@ -349,15 +349,24 @@ func (e PolicyPreviewSource) Valid() bool {
 
 // Defines values for PolicyPreviewInputKind.
 const (
-	Course   PolicyPreviewInputKind = "course"
-	Mentor   PolicyPreviewInputKind = "mentor"
-	Reply    PolicyPreviewInputKind = "reply"
-	Resource PolicyPreviewInputKind = "resource"
+	BoyaMaterial     PolicyPreviewInputKind = "boya_material"
+	CommunityComment PolicyPreviewInputKind = "community_comment"
+	CommunityPost    PolicyPreviewInputKind = "community_post"
+	Course           PolicyPreviewInputKind = "course"
+	Mentor           PolicyPreviewInputKind = "mentor"
+	Reply            PolicyPreviewInputKind = "reply"
+	Resource         PolicyPreviewInputKind = "resource"
 )
 
 // Valid indicates whether the value is a known member of the PolicyPreviewInputKind enum.
 func (e PolicyPreviewInputKind) Valid() bool {
 	switch e {
+	case BoyaMaterial:
+		return true
+	case CommunityComment:
+		return true
+	case CommunityPost:
+		return true
 	case Course:
 		return true
 	case Mentor:
@@ -924,16 +933,16 @@ type HealthSnapshot struct {
 type Policy struct {
 	BlockedTerms []string `json:"blocked_terms"`
 
-	// Kind Content kind: course, mentor, reply, or resource.
+	// Kind 内容类型。支持 course、mentor、reply、resource、community_post、community_comment、boya_material。
 	Kind string `json:"kind"`
 
-	// Mode Resource policies use pending (manual review) and can configure blocked terms.
+	// Mode resource 固定先审后发（pending）。community_post、community_comment 和 boya_material 默认 published，均支持按学校配置 published、pending、review。
 	Mode     PolicyMode `json:"mode"`
 	Revision int64      `json:"revision"`
 	SchoolId string     `json:"school_id"`
 }
 
-// PolicyMode Resource policies use pending (manual review) and can configure blocked terms.
+// PolicyMode resource 固定先审后发（pending）。community_post、community_comment 和 boya_material 默认 published，均支持按学校配置 published、pending、review。
 type PolicyMode string
 
 // PolicyPreview defines model for PolicyPreview.
@@ -959,7 +968,7 @@ type PolicyPreviewInput struct {
 	Body         string                 `json:"body"`
 	Kind         PolicyPreviewInputKind `json:"kind"`
 
-	// Mode Resource previews accept pending or use the effective manual review mode.
+	// Mode resource 只接受 pending。社区类型可以预览任一模式。省略时使用当前有效策略。
 	Mode     *PolicyPreviewInputMode `json:"mode,omitempty"`
 	SchoolId string                  `json:"school_id"`
 	Title    *string                 `json:"title,omitempty"`
@@ -968,7 +977,7 @@ type PolicyPreviewInput struct {
 // PolicyPreviewInputKind defines model for PolicyPreviewInput.Kind.
 type PolicyPreviewInputKind string
 
-// PolicyPreviewInputMode Resource previews accept pending or use the effective manual review mode.
+// PolicyPreviewInputMode resource 只接受 pending。社区类型可以预览任一模式。省略时使用当前有效策略。
 type PolicyPreviewInputMode string
 
 // PolicyView defines model for PolicyView.
@@ -992,10 +1001,13 @@ type PolicyViewSource string
 
 // QueueContentCounts defines model for QueueContentCounts.
 type QueueContentCounts struct {
-	Course   int `json:"course"`
-	Mentor   int `json:"mentor"`
-	Reply    int `json:"reply"`
-	Resource int `json:"resource"`
+	BoyaMaterial     *int `json:"boya_material,omitempty"`
+	CommunityComment *int `json:"community_comment,omitempty"`
+	CommunityPost    *int `json:"community_post,omitempty"`
+	Course           int  `json:"course"`
+	Mentor           int  `json:"mentor"`
+	Reply            int  `json:"reply"`
+	Resource         int  `json:"resource"`
 
 	// TeacherHomepage 显式包含教师主页投诉时返回有待处理任务的数量，零可省略。
 	TeacherHomepage *int `json:"teacher_homepage,omitempty"`
@@ -1166,7 +1178,7 @@ type TaskSubmissionInput struct {
 type TaskView struct {
 	CanAppeal *bool `json:"can_appeal,omitempty"`
 
-	// ContentKind 内容所属类型，例如课业资料 resource 或教师主页 teacher_homepage。
+	// ContentKind 内容所属类型，例如 resource、teacher_homepage、community_post、community_comment 或 boya_material。
 	ContentKind *string   `json:"content_kind,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	Decision    *Decision `json:"decision,omitempty"`
@@ -1305,7 +1317,9 @@ type ReplyFeedbackParams struct {
 // GetPolicyParams defines parameters for GetPolicy.
 type GetPolicyParams struct {
 	SchoolId string `form:"school_id" json:"school_id"`
-	Kind     string `form:"kind" json:"kind"`
+
+	// Kind 内容类型。支持 course、mentor、reply、resource、community_post、community_comment、boya_material。
+	Kind string `form:"kind" json:"kind"`
 }
 
 // SetPolicyParams defines parameters for SetPolicy.
@@ -1326,7 +1340,7 @@ type ListTasksParams struct {
 	Limit *int                  `form:"limit,omitempty" json:"limit,omitempty"`
 	Admin *string               `form:"admin,omitempty" json:"admin,omitempty"`
 
-	// ContentKind 按内容类型筛选。使用 teacher_homepage 时读取教师主页投诉。
+	// ContentKind 按内容类型筛选，支持 community_post、community_comment、boya_material。使用 teacher_homepage 时读取教师主页投诉。
 	ContentKind *string `form:"content_kind,omitempty" json:"content_kind,omitempty"`
 	Kind        *string `form:"kind,omitempty" json:"kind,omitempty"`
 
@@ -1369,7 +1383,7 @@ type ListTaskPageParams struct {
 	Limit *int                     `form:"limit,omitempty" json:"limit,omitempty"`
 	Admin *string                  `form:"admin,omitempty" json:"admin,omitempty"`
 
-	// ContentKind 按内容类型筛选。使用 teacher_homepage 时读取教师主页投诉。
+	// ContentKind 按内容类型筛选，支持 community_post、community_comment、boya_material。使用 teacher_homepage 时读取教师主页投诉。
 	ContentKind *string `form:"content_kind,omitempty" json:"content_kind,omitempty"`
 	Kind        *string `form:"kind,omitempty" json:"kind,omitempty"`
 

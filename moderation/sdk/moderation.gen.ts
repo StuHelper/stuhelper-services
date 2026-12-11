@@ -390,10 +390,10 @@ export interface components {
         };
         Policy: {
             school_id: string;
-            /** @description Content kind: course, mentor, reply, or resource. */
+            /** @description 内容类型。支持 course、mentor、reply、resource、community_post、community_comment、boya_material。 */
             kind: string;
             /**
-             * @description Resource policies use pending (manual review) and can configure blocked terms.
+             * @description resource 固定先审后发（pending）。community_post、community_comment 和 boya_material 默认 published，均支持按学校配置 published、pending、review。
              * @enum {string}
              */
             mode: "published" | "pending" | "review";
@@ -430,7 +430,7 @@ export interface components {
             decision?: components["schemas"]["Decision"];
             /** @description publication_failed indicates that the linked resource publication stopped and can be retried through the moderation task. */
             error_code?: string;
-            /** @description 内容所属类型，例如课业资料 resource 或教师主页 teacher_homepage。 */
+            /** @description 内容所属类型，例如 resource、teacher_homepage、community_post、community_comment 或 boya_material。 */
             content_kind?: string;
             previous_task_id?: string;
             can_appeal?: boolean;
@@ -459,11 +459,11 @@ export interface components {
         PolicyPreviewInput: {
             school_id: string;
             /** @enum {string} */
-            kind: "course" | "mentor" | "reply" | "resource";
+            kind: "course" | "mentor" | "reply" | "resource" | "community_post" | "community_comment" | "boya_material";
             title?: string;
             body: string;
             /**
-             * @description Resource previews accept pending or use the effective manual review mode.
+             * @description resource 只接受 pending。社区类型可以预览任一模式。省略时使用当前有效策略。
              * @enum {string}
              */
             mode?: "published" | "pending" | "review";
@@ -578,6 +578,9 @@ export interface components {
             mentor: number;
             reply: number;
             resource: number;
+            community_post?: number;
+            community_comment?: number;
+            boya_material?: number;
             /** @description 显式包含教师主页投诉时返回有待处理任务的数量，零可省略。 */
             teacher_homepage?: number;
         };
@@ -656,7 +659,7 @@ export interface operations {
                 order?: "oldest" | "newest" | "updated_desc";
                 limit?: number;
                 admin?: string;
-                /** @description 按内容类型筛选。使用 teacher_homepage 时读取教师主页投诉。 */
+                /** @description 按内容类型筛选，支持 community_post、community_comment、boya_material。使用 teacher_homepage 时读取教师主页投诉。 */
                 content_kind?: string;
                 kind?: string;
                 /** @description 按固定分类筛选。优先使用审核决定的分类，决定未填写分类时使用提交分类。 */
@@ -841,7 +844,7 @@ export interface operations {
                 order?: "oldest" | "newest" | "updated_desc";
                 limit?: number;
                 admin?: string;
-                /** @description 按内容类型筛选。使用 teacher_homepage 时读取教师主页投诉。 */
+                /** @description 按内容类型筛选，支持 community_post、community_comment、boya_material。使用 teacher_homepage 时读取教师主页投诉。 */
                 content_kind?: string;
                 kind?: string;
                 /** @description 按固定分类筛选。优先使用审核决定的分类，决定未填写分类时使用提交分类。 */
@@ -1212,6 +1215,7 @@ export interface operations {
         parameters: {
             query: {
                 school_id: string;
+                /** @description 内容类型。支持 course、mentor、reply、resource、community_post、community_comment、boya_material。 */
                 kind: string;
             };
             header?: never;

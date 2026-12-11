@@ -344,6 +344,9 @@ SELECT
     (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'mentor'))::bigint AS waiting_mentor,
     (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'reply'))::bigint AS waiting_reply,
     (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'resource'))::bigint AS waiting_resource,
+    (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'community_post'))::bigint AS waiting_community_post,
+    (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'community_comment'))::bigint AS waiting_community_comment,
+    (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'boya_material'))::bigint AS waiting_boya_material,
     (count(*) FILTER (WHERE state = 'waiting' AND content_kind = 'teacher_homepage'))::bigint AS waiting_teacher_homepage,
     (count(*) FILTER (WHERE state = 'waiting' AND kind = 'review'))::bigint AS waiting_review,
     (count(*) FILTER (WHERE state = 'waiting' AND kind = 'report'))::bigint AS waiting_report,
@@ -372,20 +375,23 @@ type GetQueueSummaryParams struct {
 }
 
 type GetQueueSummaryRow struct {
-	Waiting                int64
-	Decided                int64
-	Failed                 int64
-	WaitingCourse          int64
-	WaitingMentor          int64
-	WaitingReply           int64
-	WaitingResource        int64
-	WaitingTeacherHomepage int64
-	WaitingReview          int64
-	WaitingReport          int64
-	WaitingEditRequest     int64
-	WaitingDeleteRequest   int64
-	WaitingAppeal          int64
-	CategoryCounts         []byte
+	Waiting                 int64
+	Decided                 int64
+	Failed                  int64
+	WaitingCourse           int64
+	WaitingMentor           int64
+	WaitingReply            int64
+	WaitingResource         int64
+	WaitingCommunityPost    int64
+	WaitingCommunityComment int64
+	WaitingBoyaMaterial     int64
+	WaitingTeacherHomepage  int64
+	WaitingReview           int64
+	WaitingReport           int64
+	WaitingEditRequest      int64
+	WaitingDeleteRequest    int64
+	WaitingAppeal           int64
+	CategoryCounts          []byte
 }
 
 func (q *Queries) GetQueueSummary(ctx context.Context, arg GetQueueSummaryParams) (GetQueueSummaryRow, error) {
@@ -399,6 +405,9 @@ func (q *Queries) GetQueueSummary(ctx context.Context, arg GetQueueSummaryParams
 		&i.WaitingMentor,
 		&i.WaitingReply,
 		&i.WaitingResource,
+		&i.WaitingCommunityPost,
+		&i.WaitingCommunityComment,
+		&i.WaitingBoyaMaterial,
 		&i.WaitingTeacherHomepage,
 		&i.WaitingReview,
 		&i.WaitingReport,
