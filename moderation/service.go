@@ -129,6 +129,19 @@ func canDecideTask(task Task, revision int64) bool {
 	}
 	return task.State == "waiting" || (task.State == "failed" && (task.ErrorCode == "conflict" || task.ErrorCode == "forbidden"))
 }
+func communityActionAllowed(submissionKind, action string) bool {
+	switch submissionKind {
+	case "review":
+		return slices.Contains([]string{"publish", "hide", "delete"}, action)
+	case "report":
+		return slices.Contains([]string{"hide", "delete", "dismiss"}, action)
+	case "appeal":
+		return slices.Contains([]string{"restore", "dismiss"}, action)
+	default:
+		return false
+	}
+}
+
 func validateDecisionTarget(object Object, task Task, d Decision) error {
 	if task.Submission.AppendID != d.AppendID {
 		return withReason(ErrInput, "invalid_parameter")
@@ -139,8 +152,11 @@ func validateDecisionTarget(object Object, task Task, d Decision) error {
 	if object.Kind != "resource" && d.Action == "reject" {
 		return withReason(ErrInput, "invalid_parameter")
 	}
-	if communityContentKind(object.Kind) && task.Submission.Kind == "review" && !slices.Contains([]string{"publish", "hide", "delete"}, d.Action) {
-		return withReason(ErrInput, "invalid_parameter")
+	if communityContentKind(object.Kind) {
+		if !communityActionAllowed(task.Submission.Kind, d.Action) ||
+			d.Body != nil || d.TeacherIDs != nil || d.Subject != "" || d.AuthorHandle != "" || d.EvidenceRevision != "" || d.Signed {
+			return withReason(ErrInput, "invalid_parameter")
+		}
 	}
 	if task.ContentKind == TeacherHomepageContentKind &&
 		(object.Kind != TeacherHomepageContentKind || !slices.Contains([]string{"hide", "dismiss"}, d.Action) ||
@@ -507,6 +523,9 @@ func (s *Service) Submit(ctx context.Context, p Principal, key string, in Submis
 		return out, e
 	}
 	if in.ResourceReceiptID != "" && (object.Kind != "resource" || !keyOK(in.ResourceReceiptID)) {
+		return out, withReason(ErrInput, "invalid_parameter")
+	}
+	if communityContentKind(object.Kind) && (in.Kind == "edit_request" || in.Kind == "delete_request") {
 		return out, withReason(ErrInput, "invalid_parameter")
 	}
 	if in.Kind != "review" && object.Owner != p.Subject {

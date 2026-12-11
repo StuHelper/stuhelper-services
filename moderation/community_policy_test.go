@@ -81,3 +81,92 @@ func TestCommunityModerationPoliciesAndSchoolQueue(t *testing.T) {
 		t.Fatalf("school summary = %+v, %v", summary, err)
 	}
 }
+
+type communityObjectContent struct {
+	m.Content
+	obj *m.Object
+}
+
+func (c *communityObjectContent) Inspect(ctx context.Context, p m.Principal, id string) (m.Object, error) {
+	if c.obj != nil && id == c.obj.ID {
+		return *c.obj, nil
+	}
+	return c.Content.Inspect(ctx, p, id)
+}
+
+type communityTwoAdminAccess struct{}
+
+func (communityTwoAdminAccess) Authorize(_ context.Context, p m.Principal, action, school string) error {
+	if action == "submit" || action == "report" {
+		return nil
+	}
+	if (p.Subject == "admin" || p.Subject == "reviewer") && school == "school" {
+		return nil
+	}
+	return m.ErrForbidden
+}
+
+func TestCommunityModerationSubmissionAndDecisionRestrictions(t *testing.T) {
+	s, _, _ := fixture(t)
+	s.Access = communityTwoAdminAccess{}
+	ctx := context.Background()
+	admin := m.Principal{Subject: "admin"}
+	author := m.Principal{Subject: "author"}
+	reporter := m.Principal{Subject: "reporter"}
+
+	obj := m.Object{ID: "community:p-restrict", Kind: "community_post", SchoolID: "school", Owner: "author", Revision: 1, Visible: true}
+	s.Content = &communityObjectContent{Content: s.Content, obj: &obj}
+
+	for _, kind := range []string{"edit_request", "delete_request"} {
+		in := m.Submission{Kind: kind, ObjectID: obj.ID, Reason: "synthetic"}
+		if kind == "edit_request" {
+			in.ProposedBody = "updated"
+		}
+		if _, err := s.Submit(ctx, author, "k-"+kind, in); !errors.Is(err, m.ErrInput) {
+			t.Fatalf("Submit(%s) on community_post = %v, want ErrInput", kind, err)
+		}
+	}
+
+	report, err := s.Submit(ctx, reporter, "k-report", m.Submission{Kind: "report", ObjectID: obj.ID, Reason: "synthetic report", Category: "spam"})
+	if err != nil {
+		t.Fatalf("Submit(report): %v", err)
+	}
+	for _, badAction := range []string{"publish", "restore", "feature", "unfeature"} {
+		d := m.Decide{Revision: report.Revision, Decision: m.Decision{Action: badAction, ObjectID: obj.ID, Revision: obj.Revision}}
+		if _, err := s.Decide(ctx, admin, report.ID, "d-rep-"+badAction, d); !errors.Is(err, m.ErrInput) {
+			t.Fatalf("Decide(report, %s) = %v, want ErrInput", badAction, err)
+		}
+	}
+	decidedReport, err := s.Decide(ctx, admin, report.ID, "d-rep-hide", m.Decide{
+		Revision: report.Revision,
+		Decision: m.Decision{Action: "hide", ObjectID: obj.ID, Revision: obj.Revision, Reason: "hidden"},
+	})
+	if err != nil {
+		t.Fatalf("Decide(report, hide): %v", err)
+	}
+	if _, err := s.Work(ctx, 10); err != nil {
+		t.Fatalf("Work(report): %v", err)
+	}
+	obj.Visible = false
+	obj.Revision = 2
+
+	appeal, err := s.Submit(ctx, author, "k-appeal", m.Submission{
+		Kind: "appeal", ObjectID: obj.ID, PreviousTaskID: decidedReport.ID, Reason: "please review again",
+	})
+	if err != nil {
+		t.Fatalf("Submit(appeal): %v", err)
+	}
+	reviewer := m.Principal{Subject: "reviewer"}
+	for _, badAction := range []string{"publish", "hide", "delete", "feature"} {
+		d := m.Decide{Revision: appeal.Revision, Decision: m.Decision{Action: badAction, ObjectID: obj.ID, Revision: obj.Revision}}
+		if _, err := s.Decide(ctx, reviewer, appeal.ID, "d-app-"+badAction, d); !errors.Is(err, m.ErrInput) {
+			t.Fatalf("Decide(appeal, %s) = %v, want ErrInput", badAction, err)
+		}
+	}
+	if _, err := s.Decide(ctx, reviewer, appeal.ID, "d-app-restore", m.Decide{
+		Revision: appeal.Revision,
+		Decision: m.Decision{Action: "restore", ObjectID: obj.ID, Revision: obj.Revision, Reason: "restored"},
+	}); err != nil {
+		t.Fatalf("Decide(appeal, restore): %v", err)
+	}
+}
