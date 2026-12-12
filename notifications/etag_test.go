@@ -4,18 +4,37 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	n "github.com/StuHelper/stuhelper-services/notifications"
 	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres"
 )
 
 func TestNotificationsConditionalETagAndLiveAuth(t *testing.T) {
 	f := setup(t)
 	deliver(t, f, delivery("etag-1", "interaction"))
 
+	// Library callers may expose only Repository, without OwnerRevision.
+	repo := struct{ n.Repository }{&postgres.Repository{Pool: f.runtimePool}}
+	withoutRevision, err := n.New(repo, f.src, n.Config{
+		ReadRetention: time.Hour, UnreadRetention: time.Hour, AggregationWindow: time.Minute, CleanupBatch: 2, ResolveTimeout: time.Second,
+	}, func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, service := range map[string]*n.Service{"revision": f.s, "representation": withoutRevision} {
+		t.Run(name, func(t *testing.T) {
+			checkNotificationETags(t, service)
+		})
+	}
+}
+
+func checkNotificationETags(t *testing.T, service *n.Service) {
+	t.Helper()
 	denied := false
 	h := httpapi.Handler{
-		Service: f.s,
+		Service: service,
 		Authenticate: func(r *http.Request) (string, error) {
 			if denied {
 				return "", n.ErrForbidden

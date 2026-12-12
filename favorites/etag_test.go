@@ -1,10 +1,12 @@
 package favorites_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/StuHelper/stuhelper-platform/transport"
 	f "github.com/StuHelper/stuhelper-services/favorites"
 	"github.com/StuHelper/stuhelper-services/favorites/httpapi"
 )
@@ -22,7 +24,14 @@ func TestFavoritesConditionalETagAndLiveAuth(t *testing.T) {
 		},
 	}
 
-	for _, target := range []string{"/api/v1/favorites/folders", "/api/v1/favorites/items"} {
+	if _, err := x.s.CreateFolder(t.Context(), "alice", "new-folder", "Study"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := x.s.ListFolders(t.Context(), "alice", "", 1)
+	if err != nil || page.Next == "" {
+		t.Fatalf("missing folder cursor: %v %v", page, err)
+	}
+	for _, target := range []string{"/api/v1/favorites/folders", "/api/v1/favorites/items", "/api/v1/favorites/folders?after=" + page.Next} {
 		w1 := httptest.NewRecorder()
 		h.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, target, nil))
 		if w1.Code != http.StatusOK || w1.Header().Get("Cache-Control") != "private, no-cache" || w1.Header().Get("ETag") == "" {
@@ -68,5 +77,48 @@ func TestFavoritesConditionalETagAndLiveAuth(t *testing.T) {
 	hNew.ServeHTTP(wNew2, reqNew2)
 	if wNew2.Code != http.StatusNotModified || wNew2.Body.Len() != 0 {
 		t.Fatalf("second GET /items expected 304 empty body, got %d len=%d", wNew2.Code, wNew2.Body.Len())
+	}
+}
+
+func TestFavoritesFilteredConditionalReadAndClosure(t *testing.T) {
+	x := setup(t)
+	h := httpapi.Handler{
+		Service:      x.s,
+		Authenticate: func(*http.Request) (string, error) { return "alice", nil },
+	}
+	read := func(tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/favorites/items?kind=course&target_ids=course-1,course-2", nil)
+		r.Header.Set("If-None-Match", tag)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	first := read("")
+	tag := first.Header().Get("ETag")
+	if first.Code != 200 || tag == "" || first.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatal(first.Code, first.Header(), first.Body)
+	}
+	if hit := read(tag); hit.Code != 304 || hit.Body.Len() != 0 || hit.Header().Get("ETag") != tag {
+		t.Fatal(hit.Code, hit.Header(), hit.Body)
+	}
+	if _, err := x.s.Add(t.Context(), "alice", "first-course", f.Add{Kind: "course", TargetID: "course-1"}); err != nil {
+		t.Fatal(err)
+	}
+	changed := read(tag)
+	if changed.Code != 200 || changed.Header().Get("ETag") == "" || changed.Header().Get("ETag") == tag || changed.Body.String() == first.Body.String() {
+		t.Fatal(changed.Code, changed.Header(), changed.Body)
+	}
+	if err := x.s.CloseOwner(t.Context(), "alice", "11111111-1111-4111-8111-111111111111"); err != nil {
+		t.Fatal(err)
+	}
+	denied := read(changed.Header().Get("ETag"))
+	var problem struct {
+		transport.ProblemDetails
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(denied.Body.Bytes(), &problem); err != nil || denied.Code != 403 || problem.Status != 403 ||
+		problem.Code != "forbidden" || problem.Reason != "owner_closed" || problem.RequestID == "" ||
+		denied.Header().Get("Content-Type") != "application/problem+json" || denied.Header().Get("ETag") != "" || denied.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(err, denied.Code, denied.Header(), denied.Body)
 	}
 }

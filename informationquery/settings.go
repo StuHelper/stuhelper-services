@@ -31,7 +31,8 @@ type SettingsRepository interface {
 	ReplaceSettings(context.Context, RuntimeSettings, int64, string, Audit) (RuntimeSettings, error)
 }
 
-const settingsCapability = "information-query.settings.manage"
+// SettingsCapability is the site-wide permission to read and update query settings.
+const SettingsCapability = "information-query.settings.manage"
 
 var settingsScope = admin.Scope{School: "*", Group: "*", Module: "information-query"}
 
@@ -81,7 +82,7 @@ func (s Service) authorizeSettings(ctx context.Context, p account.Principal, d D
 	if d != (Delivery{Channel: "admin"}) {
 		return ErrForbidden
 	}
-	allowed, err := s.checkCapability(ctx, p, settingsCapability, settingsScope)
+	allowed, err := s.checkCapability(ctx, p, SettingsCapability, settingsScope)
 	if err != nil {
 		return err
 	}
@@ -122,7 +123,7 @@ func (s Service) ReplaceAdminSettings(ctx context.Context, p account.Principal, 
 	event := s.start(p, requestID, "settings.update", settingsScope, d)
 	event.Revision = strconv.FormatInt(expected+1, 10)
 	event.Targets = []string{"information-query.settings"}
-	event.Basis = []string{settingsCapability}
+	event.Basis = []string{SettingsCapability}
 	event.Count = 1
 	event.Result = "success"
 	next, err := s.Settings.ReplaceSettings(ctx, pending, expected, idempotencyKey, event)

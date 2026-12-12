@@ -246,14 +246,14 @@ func TestModerationHealthSnapshotAndHTTPAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forbiddenResp, err := client.GetModerationHealthWithResponse(ctx, func(_ context.Context, r *http.Request) error {
+	forbiddenResp, err := client.GetModerationHealthWithResponse(ctx, nil, func(_ context.Context, r *http.Request) error {
 		r.Header.Set("X-Test-Actor", "admin")
 		return nil
 	})
 	if err != nil || forbiddenResp.StatusCode() != 403 {
 		t.Fatalf("expected 403 for school-only admin, got %v %+v", err, forbiddenResp)
 	}
-	okResp, err := client.GetModerationHealthWithResponse(ctx, func(_ context.Context, r *http.Request) error {
+	okResp, err := client.GetModerationHealthWithResponse(ctx, nil, func(_ context.Context, r *http.Request) error {
 		r.Header.Set("X-Test-Actor", "platform-admin")
 		return nil
 	})

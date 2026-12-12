@@ -16,6 +16,7 @@ require-test-dsns:
 	@: "$${STUHELPER_SEARCH_TEST_DSN:?Set STUHELPER_SEARCH_TEST_DSN to an isolated PostgreSQL test server}"
 check: require-test-dsns check-generated
 	pnpm exec stuhelper-check repository
+	pnpm exec stuhelper-check contracts
 	pnpm exec stuhelper-check standards --gates=go-pgxpool,go-sqlc,go-outbox,go-etag --require-l3-cache --require-outbox
 	node scripts/check-module.mjs
 	pnpm exec stuhelper-check docs

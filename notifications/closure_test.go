@@ -172,7 +172,7 @@ func TestAccountClosureDeletesPersonalDataBlocksResurrectionAndEnforcesHTTP(t *t
 		t.Fatal(err)
 	}
 	prefs, err := client.GetPreferencesWithResponse(ctx, nil)
-	if err != nil || prefs.JSON403 == nil || prefs.JSON403.Code != "forbidden" {
+	if err != nil || prefs.ApplicationproblemJSON403 == nil || prefs.ApplicationproblemJSON403.Code != "forbidden" {
 		t.Fatalf("SDK closed account response: %+v %v", prefs, err)
 	}
 	if e = f.db.QueryRow(`SELECT count(*) FROM notifications.preferences WHERE owner='alice'`).Scan(&alicePrefs); e != nil || alicePrefs != 0 {

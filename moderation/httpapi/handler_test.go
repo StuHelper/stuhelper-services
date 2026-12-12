@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StuHelper/stuhelper-platform/transport"
 	m "github.com/StuHelper/stuhelper-services/moderation"
 )
 
@@ -23,11 +24,11 @@ func TestAuthenticationFailureKeepsItsStatus(t *testing.T) {
 		}
 		response := httptest.NewRecorder()
 		h.Routes().ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/moderation/tasks", nil))
-		var body map[string]string
+		var body transport.ProblemDetails
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != test.status || body["code"] != test.code {
+		if response.Code != test.status || body.Code != test.code || body.Status != test.status || body.RequestID == "" || response.Header().Get("Content-Type") != "application/problem+json" {
 			t.Fatalf("authentication response: %d %v", response.Code, body)
 		}
 	}
@@ -96,6 +97,28 @@ func TestHTTPBoundaryGuardsOriginBodySizeUnknownFieldsAndQueryValidation(t *test
 		routes.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/moderation/tasks"+query, nil))
 		if rec.Code != 400 {
 			t.Fatalf("query %s: expected 400, got %d", query, rec.Code)
+		}
+	}
+}
+
+func TestModerationProblemRoutes(t *testing.T) {
+	for _, test := range []struct {
+		handler           http.Handler
+		path, code, allow string
+		status            int
+	}{
+		{Handler{}.Routes(), "unknown", "not_found", "", 404},
+		{Handler{}.Routes(), "tasks", "method_not_allowed", "GET, HEAD, POST", 405},
+		{FeedbackHandler{}.Routes(), "feedback", "method_not_allowed", "GET, HEAD", 405},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodDelete, "/api/v1/moderation/"+test.path, nil)
+		test.handler.ServeHTTP(w, r)
+		var problem transport.ProblemDetails
+		if err := json.Unmarshal(w.Body.Bytes(), &problem); err != nil || w.Code != test.status || problem.Status != test.status ||
+			problem.Code != test.code || problem.RequestID == "" || w.Header().Get("Allow") != test.allow ||
+			w.Header().Get("Content-Type") != "application/problem+json" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %v %d %v %s", test.path, err, w.Code, w.Header(), w.Body)
 		}
 	}
 }

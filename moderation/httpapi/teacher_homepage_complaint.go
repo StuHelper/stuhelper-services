@@ -24,11 +24,11 @@ func (h Handler) submitTeacherHomepageComplaint(w http.ResponseWriter, r *http.R
 	}
 	var in m.TeacherHomepageComplaint
 	if err := decode(w, r, &in); err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	v, err := h.Service.SubmitTeacherHomepageComplaint(r.Context(), p, r.Header.Get("Idempotency-Key"), r.PathValue("teacher_id"), in)
-	respond(w, v, err)
+	respond(w, r, v, err)
 }
 
 func (h Handler) teacherHomepageComplaintTarget(w http.ResponseWriter, r *http.Request) {
@@ -37,5 +37,5 @@ func (h Handler) teacherHomepageComplaintTarget(w http.ResponseWriter, r *http.R
 		return
 	}
 	v, err := h.Service.GetTeacherHomepageComplaintTarget(r.Context(), p, r.PathValue("teacher_id"))
-	respond(w, v, err)
+	respondPrivate(w, r, v, err)
 }

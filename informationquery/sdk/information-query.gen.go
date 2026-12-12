@@ -983,7 +983,8 @@ type DomainSummaryDomain string
 
 // Error defines model for Error.
 type Error struct {
-	Code string `json:"code"`
+	Code   string  `json:"code"`
+	Detail *string `json:"detail,omitempty"`
 
 	// Domain Affected business domain when a domain check or provider failed; never echoes query values.
 	Domain *ErrorDomain `json:"domain,omitempty"`
@@ -992,7 +993,11 @@ type Error struct {
 	Field *ErrorField `json:"field,omitempty"`
 
 	// Reason Machine-readable failure cause for localized recovery guidance.
-	Reason *ErrorReason `json:"reason,omitempty"`
+	Reason    *ErrorReason `json:"reason,omitempty"`
+	RequestId string       `json:"request_id"`
+	Status    int          `json:"status"`
+	Title     string       `json:"title"`
+	Type      string       `json:"type"`
 }
 
 // ErrorDomain Affected business domain when a domain check or provider failed; never echoes query values.
@@ -1160,6 +1165,11 @@ type UserSearchResult struct {
 	Items   []UserMatch `json:"items"`
 }
 
+// GetInformationQuerySettingsParams defines parameters for GetInformationQuerySettings.
+type GetInformationQuerySettingsParams struct {
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
+}
+
 // ReplaceInformationQuerySettingsParams defines parameters for ReplaceInformationQuerySettings.
 type ReplaceInformationQuerySettingsParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
@@ -1260,7 +1270,7 @@ type ClientInterface interface {
 	// GetInformationQuerySettings performs a GET /api/v1/information-query/admin/settings (the `GetInformationQuerySettings` operationId) request.
 	//
 	// Read live settings. Before the first committed update, values come from host startup defaults.
-	GetInformationQuerySettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetInformationQuerySettings(ctx context.Context, params *GetInformationQuerySettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceInformationQuerySettingsWithBody performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request,
 	// with any type of body and a specified content type.
@@ -1338,8 +1348,8 @@ type ClientInterface interface {
 // GetInformationQuerySettings performs a GET /api/v1/information-query/admin/settings (the `GetInformationQuerySettings` operationId) request.
 //
 // Read live settings. Before the first committed update, values come from host startup defaults.
-func (c *Client) GetInformationQuerySettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetInformationQuerySettingsRequest(c.Server)
+func (c *Client) GetInformationQuerySettings(ctx context.Context, params *GetInformationQuerySettingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetInformationQuerySettingsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1543,7 +1553,7 @@ func (c *Client) SearchAdminUsers(ctx context.Context, body SearchAdminUsersJSON
 }
 
 // NewGetInformationQuerySettingsRequest constructs an http.Request for the GetInformationQuerySettings method
-func NewGetInformationQuerySettingsRequest(server string) (*http.Request, error) {
+func NewGetInformationQuerySettingsRequest(server string, params *GetInformationQuerySettingsParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -1564,6 +1574,21 @@ func NewGetInformationQuerySettingsRequest(server string) (*http.Request, error)
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfNoneMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -1871,7 +1896,7 @@ type ClientWithResponsesInterface interface {
 	// Read live settings. Before the first committed update, values come from host startup defaults.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetInformationQuerySettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetInformationQuerySettingsResponse, error)
+	GetInformationQuerySettingsWithResponse(ctx context.Context, params *GetInformationQuerySettingsParams, reqEditors ...RequestEditorFn) (*GetInformationQuerySettingsResponse, error)
 
 	// ReplaceInformationQuerySettingsWithBodyWithResponse performs a PUT /api/v1/information-query/admin/settings (the `ReplaceInformationQuerySettings` operationId) request,
 	// with any type of body and a specified content type.
@@ -1958,6 +1983,18 @@ type ClientWithResponsesInterface interface {
 	SearchAdminUsersWithResponse(ctx context.Context, body SearchAdminUsersJSONRequestBody, reqEditors ...RequestEditorFn) (*SearchAdminUsersResponse, error)
 }
 
+// GetInformationQuerySettingsResponse200Headers the declared response headers of an HTTP 200 response for GetInformationQuerySettings
+type GetInformationQuerySettingsResponse200Headers struct {
+	CacheControl *string
+	ETag         *string
+}
+
+// GetInformationQuerySettingsResponse304Headers the declared response headers of an HTTP 304 response for GetInformationQuerySettings
+type GetInformationQuerySettingsResponse304Headers struct {
+	CacheControl *string
+	ETag         *string
+}
+
 // GetInformationQuerySettingsResponse405Headers the declared response headers of an HTTP 405 response for GetInformationQuerySettings
 type GetInformationQuerySettingsResponse405Headers struct {
 	Allow *string
@@ -1968,14 +2005,18 @@ type GetInformationQuerySettingsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *InformationQuerySettings
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON405 the response for an HTTP 405 `application/json` response
-	JSON405 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON405 the response for an HTTP 405 `application/problem+json` response
+	ApplicationproblemJSON405 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetInformationQuerySettingsResponse200Headers
+	// Headers304 the parsed response headers for an HTTP 304 response
+	Headers304 *GetInformationQuerySettingsResponse304Headers
 	// Headers405 the parsed response headers for an HTTP 405 response
 	Headers405 *GetInformationQuerySettingsResponse405Headers
 }
@@ -1985,24 +2026,24 @@ func (r GetInformationQuerySettingsResponse) GetJSON200() *InformationQuerySetti
 	return r.JSON200
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetInformationQuerySettingsResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetInformationQuerySettingsResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetInformationQuerySettingsResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetInformationQuerySettingsResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON405 returns the response for an HTTP 405 `application/json` response
-func (r GetInformationQuerySettingsResponse) GetJSON405() *Error {
-	return r.JSON405
+// GetApplicationproblemJSON405 returns the response for an HTTP 405 `application/problem+json` response
+func (r GetInformationQuerySettingsResponse) GetApplicationproblemJSON405() *Error {
+	return r.ApplicationproblemJSON405
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetInformationQuerySettingsResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetInformationQuerySettingsResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2044,20 +2085,20 @@ type ReplaceInformationQuerySettingsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *InformationQuerySettings
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON405 the response for an HTTP 405 `application/json` response
-	JSON405 *Error
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *Error
-	// JSON415 the response for an HTTP 415 `application/json` response
-	JSON415 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON405 the response for an HTTP 405 `application/problem+json` response
+	ApplicationproblemJSON405 *Error
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Error
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
 	// Headers405 the parsed response headers for an HTTP 405 response
 	Headers405 *ReplaceInformationQuerySettingsResponse405Headers
 }
@@ -2067,39 +2108,39 @@ func (r ReplaceInformationQuerySettingsResponse) GetJSON200() *InformationQueryS
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON400() *Error {
-	return r.JSON400
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON400() *Error {
+	return r.ApplicationproblemJSON400
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON405 returns the response for an HTTP 405 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON405() *Error {
-	return r.JSON405
+// GetApplicationproblemJSON405 returns the response for an HTTP 405 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON405() *Error {
+	return r.ApplicationproblemJSON405
 }
 
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON409() *Error {
-	return r.JSON409
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON409() *Error {
+	return r.ApplicationproblemJSON409
 }
 
-// GetJSON415 returns the response for an HTTP 415 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON415() *Error {
-	return r.JSON415
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON415() *Error {
+	return r.ApplicationproblemJSON415
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r ReplaceInformationQuerySettingsResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ReplaceInformationQuerySettingsResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2141,20 +2182,20 @@ type QueryInformationAuditResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *AuditPage
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *Error
-	// JSON405 the response for an HTTP 405 `application/json` response
-	JSON405 *Error
-	// JSON415 the response for an HTTP 415 `application/json` response
-	JSON415 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Error
+	// ApplicationproblemJSON405 the response for an HTTP 405 `application/problem+json` response
+	ApplicationproblemJSON405 *Error
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
 	// Headers405 the parsed response headers for an HTTP 405 response
 	Headers405 *QueryInformationAuditResponse405Headers
 }
@@ -2164,39 +2205,39 @@ func (r QueryInformationAuditResponse) GetJSON200() *AuditPage {
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON400() *Error {
-	return r.JSON400
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON400() *Error {
+	return r.ApplicationproblemJSON400
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON404() *Error {
-	return r.JSON404
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON404() *Error {
+	return r.ApplicationproblemJSON404
 }
 
-// GetJSON405 returns the response for an HTTP 405 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON405() *Error {
-	return r.JSON405
+// GetApplicationproblemJSON405 returns the response for an HTTP 405 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON405() *Error {
+	return r.ApplicationproblemJSON405
 }
 
-// GetJSON415 returns the response for an HTTP 415 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON415() *Error {
-	return r.JSON415
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON415() *Error {
+	return r.ApplicationproblemJSON415
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r QueryInformationAuditResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r QueryInformationAuditResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2238,14 +2279,14 @@ type QueryInformationCapabilitiesResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *Capabilities
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *QueryInformationCapabilitiesResponse200Headers
 }
@@ -2255,24 +2296,24 @@ func (r QueryInformationCapabilitiesResponse) GetJSON200() *Capabilities {
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r QueryInformationCapabilitiesResponse) GetJSON400() *Error {
-	return r.JSON400
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r QueryInformationCapabilitiesResponse) GetApplicationproblemJSON400() *Error {
+	return r.ApplicationproblemJSON400
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r QueryInformationCapabilitiesResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r QueryInformationCapabilitiesResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r QueryInformationCapabilitiesResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r QueryInformationCapabilitiesResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r QueryInformationCapabilitiesResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r QueryInformationCapabilitiesResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2309,14 +2350,14 @@ type PreviewInformationBatchResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *BatchPreviewResult
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -2324,24 +2365,24 @@ func (r PreviewInformationBatchResponse) GetJSON200() *BatchPreviewResult {
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r PreviewInformationBatchResponse) GetJSON400() *Error {
-	return r.JSON400
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r PreviewInformationBatchResponse) GetApplicationproblemJSON400() *Error {
+	return r.ApplicationproblemJSON400
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r PreviewInformationBatchResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r PreviewInformationBatchResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r PreviewInformationBatchResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r PreviewInformationBatchResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r PreviewInformationBatchResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r PreviewInformationBatchResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2383,20 +2424,20 @@ type QueryInformationResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *Result
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *Error
-	// JSON405 the response for an HTTP 405 `application/json` response
-	JSON405 *Error
-	// JSON415 the response for an HTTP 415 `application/json` response
-	JSON415 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Error
+	// ApplicationproblemJSON405 the response for an HTTP 405 `application/problem+json` response
+	ApplicationproblemJSON405 *Error
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
 	// Headers405 the parsed response headers for an HTTP 405 response
 	Headers405 *QueryInformationResponse405Headers
 }
@@ -2406,39 +2447,39 @@ func (r QueryInformationResponse) GetJSON200() *Result {
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r QueryInformationResponse) GetJSON400() *Error {
-	return r.JSON400
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON400() *Error {
+	return r.ApplicationproblemJSON400
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r QueryInformationResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r QueryInformationResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r QueryInformationResponse) GetJSON404() *Error {
-	return r.JSON404
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON404() *Error {
+	return r.ApplicationproblemJSON404
 }
 
-// GetJSON405 returns the response for an HTTP 405 `application/json` response
-func (r QueryInformationResponse) GetJSON405() *Error {
-	return r.JSON405
+// GetApplicationproblemJSON405 returns the response for an HTTP 405 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON405() *Error {
+	return r.ApplicationproblemJSON405
 }
 
-// GetJSON415 returns the response for an HTTP 415 `application/json` response
-func (r QueryInformationResponse) GetJSON415() *Error {
-	return r.JSON415
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON415() *Error {
+	return r.ApplicationproblemJSON415
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r QueryInformationResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r QueryInformationResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2480,20 +2521,20 @@ type SearchAdminUsersResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *UserSearchResult
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *Error
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Error
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Error
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *Error
-	// JSON405 the response for an HTTP 405 `application/json` response
-	JSON405 *Error
-	// JSON415 the response for an HTTP 415 `application/json` response
-	JSON415 *Error
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Error
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *Error
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Error
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Error
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *Error
+	// ApplicationproblemJSON405 the response for an HTTP 405 `application/problem+json` response
+	ApplicationproblemJSON405 *Error
+	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
+	ApplicationproblemJSON415 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Error
 	// Headers405 the parsed response headers for an HTTP 405 response
 	Headers405 *SearchAdminUsersResponse405Headers
 }
@@ -2503,39 +2544,39 @@ func (r SearchAdminUsersResponse) GetJSON200() *UserSearchResult {
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON400() *Error {
-	return r.JSON400
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON400() *Error {
+	return r.ApplicationproblemJSON400
 }
 
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON401() *Error {
-	return r.JSON401
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON401() *Error {
+	return r.ApplicationproblemJSON401
 }
 
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON403() *Error {
-	return r.JSON403
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON403() *Error {
+	return r.ApplicationproblemJSON403
 }
 
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON404() *Error {
-	return r.JSON404
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON404() *Error {
+	return r.ApplicationproblemJSON404
 }
 
-// GetJSON405 returns the response for an HTTP 405 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON405() *Error {
-	return r.JSON405
+// GetApplicationproblemJSON405 returns the response for an HTTP 405 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON405() *Error {
+	return r.ApplicationproblemJSON405
 }
 
-// GetJSON415 returns the response for an HTTP 415 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON415() *Error {
-	return r.JSON415
+// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON415() *Error {
+	return r.ApplicationproblemJSON415
 }
 
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r SearchAdminUsersResponse) GetJSON503() *Error {
-	return r.JSON503
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r SearchAdminUsersResponse) GetApplicationproblemJSON503() *Error {
+	return r.ApplicationproblemJSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2572,8 +2613,8 @@ func (r SearchAdminUsersResponse) ContentType() string {
 // Read live settings. Before the first committed update, values come from host startup defaults.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetInformationQuerySettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetInformationQuerySettingsResponse, error) {
-	rsp, err := c.GetInformationQuerySettings(ctx, reqEditors...)
+func (c *ClientWithResponses) GetInformationQuerySettingsWithResponse(ctx context.Context, params *GetInformationQuerySettingsParams, reqEditors ...RequestEditorFn) (*GetInformationQuerySettingsResponse, error) {
+	rsp, err := c.GetInformationQuerySettings(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -2757,37 +2798,74 @@ func ParseGetInformationQuerySettingsResponse(rsp *http.Response) (*GetInformati
 		}
 		response.JSON200 = &dest
 
+	case rsp.StatusCode == 304:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON405 = &dest
+		response.ApplicationproblemJSON405 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
 	switch {
+	case rsp.StatusCode == 200:
+		var headers GetInformationQuerySettingsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 304:
+		var headers GetInformationQuerySettingsResponse304Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers304 = &headers
 	case rsp.StatusCode == 405:
 		var headers GetInformationQuerySettingsResponse405Headers
 		if values := rsp.Header.Values("Allow"); len(values) > 0 {
@@ -2829,49 +2907,49 @@ func ParseReplaceInformationQuerySettingsResponse(rsp *http.Response) (*ReplaceI
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON400 = &dest
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON405 = &dest
+		response.ApplicationproblemJSON405 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON409 = &dest
+		response.ApplicationproblemJSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON415 = &dest
+		response.ApplicationproblemJSON415 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
@@ -2917,49 +2995,49 @@ func ParseQueryInformationAuditResponse(rsp *http.Response) (*QueryInformationAu
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON400 = &dest
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON404 = &dest
+		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON405 = &dest
+		response.ApplicationproblemJSON405 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON415 = &dest
+		response.ApplicationproblemJSON415 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
@@ -3005,28 +3083,28 @@ func ParseQueryInformationCapabilitiesResponse(rsp *http.Response) (*QueryInform
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON400 = &dest
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
@@ -3072,28 +3150,28 @@ func ParsePreviewInformationBatchResponse(rsp *http.Response) (*PreviewInformati
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON400 = &dest
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
@@ -3126,49 +3204,49 @@ func ParseQueryInformationResponse(rsp *http.Response) (*QueryInformationRespons
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON400 = &dest
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON404 = &dest
+		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON405 = &dest
+		response.ApplicationproblemJSON405 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON415 = &dest
+		response.ApplicationproblemJSON415 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 
@@ -3214,49 +3292,49 @@ func ParseSearchAdminUsersResponse(rsp *http.Response) (*SearchAdminUsersRespons
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON400 = &dest
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON401 = &dest
+		response.ApplicationproblemJSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON403 = &dest
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON404 = &dest
+		response.ApplicationproblemJSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 405:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON405 = &dest
+		response.ApplicationproblemJSON405 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON415 = &dest
+		response.ApplicationproblemJSON415 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON503 = &dest
+		response.ApplicationproblemJSON503 = &dest
 
 	}
 

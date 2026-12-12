@@ -24,6 +24,7 @@ scenario_tests:
     - privacy_events_test.go#TestDecisionProjectionHidesEnrollmentEvidenceAndSignedState
     - batch_validation_runtime_test.go#TestInputValidationFeedbackClockDownloadAuditAndCheckRuntime
   CM-01:
+    - conditional_test.go#TestModerationConditionalReadsAndPrivateEvidence
     - submission_replay_test.go#TestSubmissionUsesCanonicalEvidenceDigest
     - complaints_test.go#TestResourceComplaintPortDeduplicatesRetriesAndRejectsPublicBypass
     - teacher_homepage_complaint_test.go#TestResourceComplaintRetentionWaitsForHoldsAndAppealThenQueuesCleanup
@@ -54,6 +55,7 @@ scenario_tests:
     - recusal_policy_preview_test.go#TestModeratorConflictOfInterestRecusalAndSuperAdminExemption
     - recusal_policy_preview_test.go#TestBlockedTermsNormalizationAndPolicyDryRunPreview
   CM-10:
+    - httpapi/handler_test.go#TestModerationProblemRoutes
     - categories_errors_appeal_test.go#TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal
     - operations_test.go#TestAppealRequiresContentOwnerAndAnotherReviewer
     - resource_review_test.go#TestResourceReviewRejectsProposalAndAppealUsesOriginalDecision

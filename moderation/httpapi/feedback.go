@@ -1,15 +1,16 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
 )
 
 type FeedbackHandler struct {
@@ -20,20 +21,7 @@ type FeedbackHandler struct {
 func (h FeedbackHandler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	h.registerRoutes(mux)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.Method != "GET" && r.Header.Get("Origin") != "" {
-			u, e := url.Parse(r.Header.Get("Origin"))
-			if e != nil || u.Host != r.Host {
-				respondFeedback(w, nil, f.ErrDenied)
-				return
-			}
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
-		defer cancel()
-		mux.ServeHTTP(w, r.WithContext(ctx))
-	})
+	return moderationRoutes(mux)
 }
 
 func (h FeedbackHandler) registerRoutes(mux *http.ServeMux) {
@@ -46,22 +34,22 @@ func (h FeedbackHandler) registerRoutes(mux *http.ServeMux) {
 
 func (h FeedbackHandler) actor(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if h.Authenticate == nil || h.Service == nil {
-		respondFeedback(w, nil, f.ErrUnavailable)
+		respondFeedback(w, r, nil, f.ErrUnavailable)
 		return "", false
 	}
 	p, err := h.Authenticate(r)
 	if err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return "", false
 	}
 	if p.Subject == "" {
-		respond(w, nil, m.ErrUnauthenticated)
+		respond(w, r, nil, m.ErrUnauthenticated)
 		return "", false
 	}
 	return p.Subject, true
 }
 
-func respondFeedback(w http.ResponseWriter, v any, e error) {
+func respondFeedback(w http.ResponseWriter, r *http.Request, v any, e error) {
 	if e != nil {
 		status := 503
 		code := "unavailable"
@@ -85,9 +73,7 @@ func respondFeedback(w http.ResponseWriter, v any, e error) {
 			status = 429
 			code = "capacity_exceeded"
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
+		transport.WriteProblemJSON(w, r, status, map[string]string{"code": code})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -129,11 +115,11 @@ func (h FeedbackHandler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	filter, err := FeedbackListFilter(r.URL.Query())
 	if err != nil {
-		respondFeedback(w, nil, err)
+		respondFeedback(w, r, nil, err)
 		return
 	}
 	out, err := h.Service.List(r.Context(), actor, filter)
-	respondFeedback(w, out, err)
+	respondFeedback(w, r, out, err)
 }
 
 // FeedbackListFilter applies the feedback list query contract in both hosts.
@@ -173,10 +159,10 @@ func (h FeedbackHandler) get(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.Service.Get(r.Context(), actor, r.PathValue("id"))
 	if err != nil {
-		respondFeedback(w, nil, err)
+		respondFeedback(w, r, nil, err)
 		return
 	}
-	respondFeedback(w, presentFeedbackOutcome(out, h.now()), nil)
+	respondFeedback(w, r, presentFeedbackOutcome(out, h.now()), nil)
 }
 
 func (h FeedbackHandler) update(w http.ResponseWriter, r *http.Request) {
@@ -186,11 +172,11 @@ func (h FeedbackHandler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	var u f.Update
 	if err := decode(w, r, &u); err != nil {
-		respondFeedback(w, nil, f.ErrInvalid)
+		respondFeedback(w, r, nil, f.ErrInvalid)
 		return
 	}
 	out, err := h.Service.Update(r.Context(), actor, r.PathValue("id"), r.Header.Get("Idempotency-Key"), u)
-	respondFeedback(w, out, err)
+	respondFeedback(w, r, out, err)
 }
 
 func (h FeedbackHandler) reply(w http.ResponseWriter, r *http.Request) {
@@ -202,15 +188,15 @@ func (h FeedbackHandler) reply(w http.ResponseWriter, r *http.Request) {
 		Body string `json:"body"`
 	}
 	if err := decode(w, r, &in); err != nil {
-		respondFeedback(w, nil, f.ErrInvalid)
+		respondFeedback(w, r, nil, f.ErrInvalid)
 		return
 	}
 	out, err := h.Service.Reply(r.Context(), actor, r.PathValue("id"), r.Header.Get("Idempotency-Key"), in.Body)
 	if err != nil {
-		respondFeedback(w, nil, err)
+		respondFeedback(w, r, nil, err)
 		return
 	}
-	respondFeedback(w, presentFeedbackOutcome(out, h.now()), nil)
+	respondFeedback(w, r, presentFeedbackOutcome(out, h.now()), nil)
 }
 
 type attachmentStreamWriter struct {
@@ -247,7 +233,7 @@ func (h FeedbackHandler) download(w http.ResponseWriter, r *http.Request) {
 		if stream.wroteHeader {
 			panic(http.ErrAbortHandler)
 		}
-		respondFeedback(w, nil, err)
+		respondFeedback(w, r, nil, err)
 		return
 	}
 	stream.applySecurityHeaders()

@@ -4,12 +4,14 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/StuHelper/stuhelper-platform/account"
-	iq "github.com/StuHelper/stuhelper-services/informationquery"
 	"io"
 	"mime"
 	"net/http"
 	"slices"
+
+	"github.com/StuHelper/stuhelper-platform/account"
+	"github.com/StuHelper/stuhelper-platform/transport"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
 )
 
 type Identity func(*http.Request) (account.Principal, iq.Delivery, string)
@@ -53,28 +55,28 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	const previewPath = "/api/v1/information-query/preview"
 	const capabilitiesPath = "/api/v1/information-query/capabilities"
 	if r.URL.Path != queryPath && r.URL.Path != auditPath && r.URL.Path != capabilitiesPath && r.URL.Path != previewPath && r.URL.Path != userSearchPath {
-		writeCode(w, 404, "not_found")
+		writeCode(w, r, 404, "not_found")
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeCode(w, 405, "method_not_allowed")
+		writeCode(w, r, 405, "method_not_allowed")
 		return
 	}
 	if h.Service == nil || h.Identity == nil {
-		write(w, nil, iq.ErrUnavailable)
+		write(w, r, nil, iq.ErrUnavailable)
 		return
 	}
 	p, d, id := h.Identity(r)
 	if !p.Valid() {
-		write(w, nil, iq.ErrUnauthenticated)
+		write(w, r, nil, iq.ErrUnauthenticated)
 		return
 	}
 	reject := h.Service.Reject
 	if r.URL.Path == auditPath {
 		reject = h.Service.RejectAudit
 		if d.Channel != "admin" {
-			write(w, nil, reject(r.Context(), p, id, d, &iq.ErrorDetail{Base: iq.ErrForbidden, Code: iq.ErrForbidden.Error(), Reason: "channel_forbidden"}))
+			write(w, r, nil, reject(r.Context(), p, id, d, &iq.ErrorDetail{Base: iq.ErrForbidden, Code: iq.ErrForbidden.Error(), Reason: "channel_forbidden"}))
 			return
 		}
 	}
@@ -87,13 +89,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		if r.URL.Path == capabilitiesPath {
-			writeCode(w, 415, "unsupported_media_type")
+			writeCode(w, r, 415, "unsupported_media_type")
 			return
 		}
 		if err = reject(r.Context(), p, id, d, iq.ErrInvalid); errors.Is(err, iq.ErrInvalid) {
-			writeCode(w, 415, "unsupported_media_type")
+			writeCode(w, r, 415, "unsupported_media_type")
 		} else {
-			write(w, nil, err)
+			write(w, r, nil, err)
 		}
 		return
 	}
@@ -105,7 +107,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			err = reject(r.Context(), p, id, d, err)
 		}
-		write(w, out, err)
+		write(w, r, out, err)
 		return
 	}
 	if r.URL.Path == previewPath {
@@ -115,7 +117,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			err = reject(r.Context(), p, id, d, err)
 		}
-		write(w, out, err)
+		write(w, r, out, err)
 		return
 	}
 	if r.URL.Path == capabilitiesPath {
@@ -126,7 +128,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("StuHelper-Account-Key", p.Key())
 			}
 		}
-		write(w, out, err)
+		write(w, r, out, err)
 		return
 	}
 	if r.URL.Path == auditPath {
@@ -144,47 +146,50 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			err = reject(r.Context(), p, id, d, err)
 		}
 	}
-	write(w, out, err)
+	write(w, r, out, err)
 }
 func (h Handler) serveSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPut {
 		w.Header().Set("Allow", "GET, PUT")
-		writeCode(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeCode(w, r, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
 	if h.Service == nil || h.Identity == nil {
-		write(w, nil, iq.ErrUnavailable)
+		write(w, r, nil, iq.ErrUnavailable)
 		return
 	}
 	p, d, id := h.Identity(r)
 	if !p.Valid() {
-		write(w, nil, iq.ErrUnauthenticated)
+		write(w, r, nil, iq.ErrUnauthenticated)
 		return
 	}
 	if r.Method == http.MethodGet {
 		out, err := h.Service.ReadAdminSettings(r.Context(), p, d)
-		write(w, out, err)
+		if err != nil {
+			write(w, r, nil, err)
+			return
+		}
+		transport.RespondPrivateJSON(w, r, out)
 		return
 	}
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
-		writeCode(w, http.StatusUnsupportedMediaType, "unsupported_media_type")
+		writeCode(w, r, http.StatusUnsupportedMediaType, "unsupported_media_type")
 		return
 	}
 	var q iq.SettingsUpdate
 	if err := decode(w, r, &q, maxJSONBodyBytes); err != nil {
-		write(w, nil, err)
+		write(w, r, nil, err)
 		return
 	}
 	out, err := h.Service.ReplaceAdminSettings(r.Context(), p, id, d, r.Header.Get("Idempotency-Key"), q)
-	write(w, out, err)
+	write(w, r, out, err)
 }
 
-func writeCode(w http.ResponseWriter, status int, code string) {
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
+func writeCode(w http.ResponseWriter, r *http.Request, status int, code string) {
+	transport.WriteProblemJSON(w, r, status, map[string]string{"code": code})
 }
-func write(w http.ResponseWriter, out any, err error) {
+func write(w http.ResponseWriter, r *http.Request, out any, err error) {
 	if err != nil {
 		status := 503
 		code := "unavailable"
@@ -208,8 +213,7 @@ func write(w http.ResponseWriter, out any, err error) {
 				resp.Field = detail.Field
 			}
 		}
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(resp)
+		transport.WriteProblemJSON(w, r, status, resp)
 		return
 	}
 	_ = json.NewEncoder(w).Encode(out)

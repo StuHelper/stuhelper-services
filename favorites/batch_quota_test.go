@@ -220,7 +220,7 @@ func TestBatchMoveRemoveAtomicityActivityAggregationAndOwnerQuotas(t *testing.T)
 		t.Fatal(err, bmRes)
 	}
 	stale, err := client.BatchRemoveFavoritesWithResponse(ctx, &sdk.BatchRemoveFavoritesParams{IdempotencyKey: "sdk-br"}, sdk.BatchRemove{Items: batch})
-	if err != nil || stale.StatusCode() != http.StatusConflict || stale.JSON409 == nil || stale.JSON409.Reason == nil || string(*stale.JSON409.Reason) != string(f.ReasonRevisionConflict) {
+	if err != nil || stale.StatusCode() != http.StatusConflict || stale.ApplicationproblemJSON409 == nil || stale.ApplicationproblemJSON409.Reason == nil || string(*stale.ApplicationproblemJSON409.Reason) != string(f.ReasonRevisionConflict) {
 		t.Fatal(err, stale)
 	}
 	for i, item := range bmRes.JSON200.Items {

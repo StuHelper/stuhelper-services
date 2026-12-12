@@ -84,20 +84,36 @@ func TestNotificationSettingsConcurrentAndHTTPAuthorization(t *testing.T) {
 			return nil
 		},
 	}
+	var tag string
 	request := func(method, payload string, expected int) {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1/notifications/admin/settings", strings.NewReader(payload))
 		r.Header.Set("Idempotency-Key", "settings-http-01")
+		if method == http.MethodGet && tag != "" {
+			r.Header.Set("If-None-Match", tag)
+		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		if w.Code != expected || w.Header().Get("Cache-Control") != "no-store" {
+		if w.Code != expected {
 			t.Fatalf("status = %d, want %d: %s", w.Code, expected, w.Body)
+		}
+		if method == http.MethodGet && expected < 400 {
+			next := w.Header().Get("ETag")
+			if next == "" || w.Header().Get("Cache-Control") != "private, no-cache" ||
+				(expected == 304 && (next != tag || w.Body.Len() != 0)) || (expected == 200 && next == tag) {
+				t.Fatal(w.Code, w.Header(), w.Body)
+			}
+			tag = next
+		} else if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("ETag") != "" ||
+			(expected >= 400 && (w.Header().Get("Content-Type") != "application/problem+json" || w.Header().Get("X-Request-ID") == "")) {
+			t.Fatal(w.Code, w.Header(), w.Body)
 		}
 	}
 	request(http.MethodGet, "", 403)
 	request(http.MethodPut, `{"revision":1,"read_retention_seconds":10,"unread_retention_seconds":20,"aggregation_seconds":5}`, 403)
 	allowed = true
 	request(http.MethodGet, "", 200)
+	request(http.MethodGet, "", 304)
 	request(http.MethodPut, `{"revision":1,"read_retention_seconds":10,"unread_retention_seconds":20,"aggregation_seconds":5,"reason":"must reject"}`, 400)
 	request(http.MethodPut, `{"revision":1,"read_retention_seconds":10,"unread_retention_seconds":20,"aggregation_seconds":25}`, 400)
 	var wg sync.WaitGroup
@@ -119,6 +135,7 @@ func TestNotificationSettingsConcurrentAndHTTPAuthorization(t *testing.T) {
 	if results[nil] != 1 || results[n.ErrSettingsRevision] != 1 {
 		t.Fatalf("expected one save and one conflict: %v", results)
 	}
+	request(http.MethodGet, "", 200)
 	allowed = false
 	request(http.MethodGet, "", 403)
 }

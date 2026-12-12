@@ -26,6 +26,7 @@ optional:
 capabilities:
   - information-query.query
   - information-query.audit
+  - information-query.settings.manage
 scenario_tests:
   IQ-01:
     - service_test.go#TestCatalogRequiresOwnAccountInSpecificSchool
@@ -105,6 +106,7 @@ scenario_tests:
     - user_search_test.go#TestFeedbackAssigneeLookupRequiresGlobalManage
     - httpapi/handler_test.go#TestAdminUserSearchSDKAndRequestBoundaries
   IQ-14:
+    - httpapi/handler_test.go#TestInformationQuerySettingsRevalidateAccessAndEffectiveValues
     - settings_test.go#TestLiveSettingsRequireSiteAuthorizationAndConfiguredBot
     - postgres/settings_test.go#TestSettingsRevisionIdempotencyAndAuditTransaction
     - httpapi/handler_test.go#TestLiveSettingsSDKAndRevisionConflict

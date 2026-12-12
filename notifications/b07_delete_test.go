@@ -156,7 +156,7 @@ func TestDeleteNotificationOwnershipIdempotencyAndNoResurrection(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed, err := client.DeleteNotificationWithResponse(ctx, parsedID)
-	if err != nil || closed.JSON403 == nil || closed.JSON403.Code != "forbidden" {
+	if err != nil || closed.ApplicationproblemJSON403 == nil || closed.ApplicationproblemJSON403.Code != "forbidden" {
 		t.Fatalf("closed owner delete: %+v %v", closed, err)
 	}
 }

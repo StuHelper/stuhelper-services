@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/StuHelper/stuhelper-platform/transport"
-	s "github.com/StuHelper/stuhelper-services/search"
 	"net/http"
 	neturl "net/url"
 	"strconv"
 	"strings"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	s "github.com/StuHelper/stuhelper-services/search"
 )
 
 type Handler struct {
@@ -50,8 +51,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		_ = json.NewEncoder(w).Encode(map[string]string{"code": "method_not_allowed"})
+		transport.WriteProblemJSON(w, r, http.StatusMethodNotAllowed, map[string]string{"code": "method_not_allowed"})
 		return
 	}
 	q, e := neturl.ParseQuery(r.URL.RawQuery)
@@ -157,6 +157,5 @@ func fail(w http.ResponseWriter, r *http.Request, e error) {
 	default:
 		w.Header().Set("Retry-After", "5")
 	}
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": name})
+	transport.WriteProblemJSON(w, r, code, map[string]string{"code": name})
 }

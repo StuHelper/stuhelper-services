@@ -1,10 +1,11 @@
 package httpapi
 
 import (
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 	"net/http"
 	"strings"
+
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
 func validOptionalHeaderKey(v string) bool {
@@ -28,7 +29,7 @@ func (h Handler) batchRoutes(mux *http.ServeMux) {
 			}
 			var body sdk.BatchRequest
 			if e := decode(w, r, &body); e != nil {
-				respond(w, nil, e)
+				respond(w, r, nil, e)
 				return
 			}
 			in := m.BatchRequest{PreviewToken: body.PreviewToken, Items: make([]m.BatchItem, len(body.Items))}
@@ -37,14 +38,14 @@ func (h Handler) batchRoutes(mux *http.ServeMux) {
 			}
 			if operation == "batch-preview" {
 				if key := r.Header.Get("Idempotency-Key"); key != "" && !validOptionalHeaderKey(key) {
-					respond(w, nil, m.ErrInput)
+					respond(w, r, nil, m.ErrInput)
 					return
 				}
 				v, e := h.Service.PreviewBatch(r.Context(), p, in)
-				respond(w, v, e)
+				respond(w, r, v, e)
 			} else {
 				v, e := h.Service.DecideBatch(r.Context(), p, r.Header.Get("Idempotency-Key"), in)
-				respond(w, v, e)
+				respond(w, r, v, e)
 			}
 		})
 	}
