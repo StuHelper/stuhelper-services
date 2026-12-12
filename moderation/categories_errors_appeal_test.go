@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	"github.com/StuHelper/stuhelper-services/moderation/httpapi"
-	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	"github.com/StuHelper/stuhelper-services/moderation/httpapi"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
 func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
@@ -50,7 +51,7 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		Reason:   "Test",
 		Evidence: []string{},
 	}), asActor("reporter"))
-	if err != nil || badResp.StatusCode() != 400 || badResp.JSON400 == nil || badResp.JSON400.Reason == nil || string(*badResp.JSON400.Reason) != "invalid_category" {
+	if err != nil || badResp.StatusCode() != 400 || badResp.ApplicationproblemJSON400 == nil || badResp.ApplicationproblemJSON400.Reason == nil || string(*badResp.ApplicationproblemJSON400.Reason) != "invalid_category" {
 		t.Fatalf("expected invalid_category 400, got: %v %+v", err, badResp)
 	}
 
@@ -63,9 +64,14 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer crossResp.Body.Close()
-	var errBody map[string]string
-	_ = json.NewDecoder(crossResp.Body).Decode(&errBody)
-	if crossResp.StatusCode != 403 || errBody["reason"] != "cross_origin_forbidden" {
+	var errBody struct {
+		Reason string `json:"reason"`
+		Status int    `json:"status"`
+	}
+	if err := json.NewDecoder(crossResp.Body).Decode(&errBody); err != nil {
+		t.Fatal(err)
+	}
+	if crossResp.StatusCode != 403 || errBody.Status != 403 || errBody.Reason != "cross_origin_forbidden" {
 		t.Fatalf("expected cross_origin_forbidden 403, got %d %v", crossResp.StatusCode, errBody)
 	}
 
@@ -94,7 +100,7 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		Evidence:       []string{},
 		PreviousTaskId: &pendingTask.ID,
 	}), asActor("author"))
-	if err != nil || appealOnPublished.StatusCode() != 409 || appealOnPublished.JSON409 == nil || appealOnPublished.JSON409.Reason == nil || string(*appealOnPublished.JSON409.Reason) != "appeal_not_allowed" {
+	if err != nil || appealOnPublished.StatusCode() != 409 || appealOnPublished.ApplicationproblemJSON409 == nil || appealOnPublished.ApplicationproblemJSON409.Reason == nil || string(*appealOnPublished.ApplicationproblemJSON409.Reason) != "appeal_not_allowed" {
 		t.Fatalf("expected appeal_not_allowed 409, got %v %+v", err, appealOnPublished)
 	}
 
@@ -120,7 +126,7 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		Reason:   "Different reason",
 		Evidence: []string{},
 	}), asActor("reporter-1"))
-	if err != nil || mismatchResp.StatusCode() != 409 || mismatchResp.JSON409 == nil || mismatchResp.JSON409.Reason == nil || string(*mismatchResp.JSON409.Reason) != "idempotency_mismatch" {
+	if err != nil || mismatchResp.StatusCode() != 409 || mismatchResp.ApplicationproblemJSON409 == nil || mismatchResp.ApplicationproblemJSON409.Reason == nil || string(*mismatchResp.ApplicationproblemJSON409.Reason) != "idempotency_mismatch" {
 		t.Fatalf("expected idempotency_mismatch 409, got %v %+v", err, mismatchResp)
 	}
 
@@ -179,7 +185,7 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		Revision: dupAppealResp.JSON200.Revision,
 		Decision: sdk.DecisionInput{ObjectId: "review", Revision: curRev, Action: sdk.DecisionInputAction("dismiss")},
 	}, asActor("admin"))
-	if err != nil || selfRevResp.StatusCode() != 403 || selfRevResp.JSON403 == nil || selfRevResp.JSON403.Reason == nil || string(*selfRevResp.JSON403.Reason) != "self_review_forbidden" {
+	if err != nil || selfRevResp.StatusCode() != 403 || selfRevResp.ApplicationproblemJSON403 == nil || selfRevResp.ApplicationproblemJSON403.Reason == nil || string(*selfRevResp.ApplicationproblemJSON403.Reason) != "self_review_forbidden" {
 		t.Fatalf("expected self_review_forbidden 403, got %v %+v", err, selfRevResp)
 	}
 
@@ -199,7 +205,7 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		ObjectId: "review", Kind: sdk.SubmissionKindAppeal, PreviousTaskId: &reportID,
 		Reason: "Additional evidence after the decision", Evidence: []string{},
 	}), asActor("author"))
-	if err != nil || completed.JSON409 == nil || completed.JSON409.Reason == nil || string(*completed.JSON409.Reason) != "already_appealed" {
+	if err != nil || completed.ApplicationproblemJSON409 == nil || completed.ApplicationproblemJSON409.Reason == nil || string(*completed.ApplicationproblemJSON409.Reason) != "already_appealed" {
 		t.Fatal("expected a completed appeal to reject another application", err)
 	}
 
@@ -223,7 +229,7 @@ func TestClosedCategoriesErrorReasonsRetryAfterAndCanAppeal(t *testing.T) {
 		Reason:   "Over quota",
 		Evidence: []string{},
 	}), asActor("flood-user"))
-	if err != nil || rateResp.StatusCode() != 429 || rateResp.JSON429 == nil || rateResp.JSON429.Reason == nil || string(*rateResp.JSON429.Reason) != "submission_rate_limited" {
+	if err != nil || rateResp.StatusCode() != 429 || rateResp.ApplicationproblemJSON429 == nil || rateResp.ApplicationproblemJSON429.Reason == nil || string(*rateResp.ApplicationproblemJSON429.Reason) != "submission_rate_limited" {
 		t.Fatalf("expected 429 submission_rate_limited, got %v %+v", err, rateResp)
 	}
 	retryHeader := rateResp.HTTPResponse.Header.Get("Retry-After")

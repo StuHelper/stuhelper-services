@@ -34,6 +34,8 @@ scenario_tests:
     - course_search_test.go#TestCourseSearchFieldsValidateAtEventBoundary
     - relevance_search_test.go#TestMultiTermNFKCTeacherAliasesAndRelevanceRanking
   DS-01:
+    - policies_test.go#TestSearchConditionalGetPreservesErrorsWithoutDirtyETag
+    - policies_test.go#TestSearchPopularCachePolicyAndConditionalETag
     - sdk_contract_test.go#TestSDKEndToEndContractAndPopularSnapshotPagination
     - validation_inbox_test.go#TestUnicodeTargetRoundTripsThroughSearchAndActivity
     - integration_test.go#TestVisibilityPaginationAndHotTargets

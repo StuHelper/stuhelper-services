@@ -47,13 +47,13 @@ func TestFixedCategoriesAndRequiredOtherReason(t *testing.T) {
 	other := sdk.ViolationCategoryOther
 	for _, reason := range []string{"", "  \t\u3000", strings.Repeat("说", 2001)} {
 		resp, err := submit(other, reason)
-		if err != nil || resp.JSON400 == nil || resp.JSON400.Reason == nil || *resp.JSON400.Reason != sdk.InvalidParameter {
+		if err != nil || resp.ApplicationproblemJSON400 == nil || resp.ApplicationproblemJSON400.Reason == nil || *resp.ApplicationproblemJSON400.Reason != sdk.InvalidParameter {
 			t.Fatalf("other reason of length %d: expected invalid_parameter, got %v %+v", len(reason), err, resp)
 		}
 	}
 	unknown := sdk.ViolationCategory("obsolete")
 	bad, err := submit(unknown, "补充说明")
-	if err != nil || bad.JSON400 == nil || bad.JSON400.Reason == nil || *bad.JSON400.Reason != sdk.InvalidCategory {
+	if err != nil || bad.ApplicationproblemJSON400 == nil || bad.ApplicationproblemJSON400.Reason == nil || *bad.ApplicationproblemJSON400.Reason != sdk.InvalidCategory {
 		t.Fatalf("expected invalid_category, got %v %+v", err, bad)
 	}
 

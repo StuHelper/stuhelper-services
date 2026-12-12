@@ -4,15 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	m "github.com/StuHelper/stuhelper-services/moderation"
-	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
-	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	m "github.com/StuHelper/stuhelper-services/moderation"
+	f "github.com/StuHelper/stuhelper-services/moderation/feedback"
+	"github.com/StuHelper/stuhelper-services/moderation/sdk"
 )
 
 type Authenticate func(*http.Request) (m.Principal, error)
@@ -46,17 +48,24 @@ func (h Handler) Routes() http.Handler {
 			return
 		}
 		v, e := h.Service.GetPolicy(r.Context(), p, r.URL.Query().Get("school_id"), r.URL.Query().Get("kind"))
-		respond(w, v, e)
+		respondPrivate(w, r, v, e)
 	})
+	return moderationRoutes(mux)
+}
+
+func moderationRoutes(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.Method != "GET" && r.Header.Get("Origin") != "" {
 			u, e := url.Parse(r.Header.Get("Origin"))
 			if e != nil || u.Host != r.Host {
-				respond(w, nil, m.ReasonError{Base: m.ErrForbidden, Reason: "cross_origin_forbidden"})
+				respond(w, r, nil, m.ReasonError{Base: m.ErrForbidden, Reason: "cross_origin_forbidden"})
 				return
 			}
+		}
+		if transport.WriteRouteProblem(w, r, mux) {
+			return
 		}
 		timeout := 15 * time.Second
 		if strings.HasPrefix(r.URL.Path, "/api/v1/moderation/feedback") {
@@ -67,8 +76,16 @@ func (h Handler) Routes() http.Handler {
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
-func respond(w http.ResponseWriter, v any, e error) {
-	w.Header().Set("Content-Type", "application/json")
+
+func respondPrivate(w http.ResponseWriter, r *http.Request, v any, err error) {
+	if err != nil {
+		respond(w, r, nil, err)
+		return
+	}
+	transport.RespondPrivateJSON(w, r, v)
+}
+
+func respond(w http.ResponseWriter, r *http.Request, v any, e error) {
 	if e != nil {
 		status := 503
 		code := "unavailable"
@@ -90,14 +107,14 @@ func respond(w http.ResponseWriter, v any, e error) {
 			}
 			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 		}
-		w.WriteHeader(status)
 		body := map[string]string{"code": code}
 		if hasReason && re.Reason != "" {
 			body["reason"] = re.Reason
 		}
-		_ = json.NewEncoder(w).Encode(body)
+		transport.WriteProblemJSON(w, r, status, body)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
@@ -118,22 +135,16 @@ func decodeJSON(src io.Reader, v any) error {
 }
 func (h Handler) principal(w http.ResponseWriter, r *http.Request) (m.Principal, bool) {
 	if h.Authenticate == nil || h.Service == nil {
-		respond(w, nil, m.ErrUnavailable)
+		respond(w, r, nil, m.ErrUnavailable)
 		return m.Principal{}, false
 	}
 	p, e := h.Authenticate(r)
 	if e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return p, false
 	}
 	if p.Subject == "" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(401)
-		_ = json.NewEncoder(w).Encode(map[string]string{"code": "unauthenticated"})
-		return p, false
-	}
-	if h.Service == nil {
-		respond(w, nil, m.ErrUnavailable)
+		respond(w, r, nil, m.ErrUnauthenticated)
 		return p, false
 	}
 	return p, true
@@ -187,14 +198,14 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	filter, err := parseTaskFilter(r)
 	if err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	page, e := h.Service.FilteredPage(r.Context(), p, filter)
 	if e == nil && page.NextCursor != "" {
 		w.Header().Set("X-Next-Cursor", page.NextCursor)
 	}
-	respond(w, page.Items, e)
+	respond(w, r, page.Items, e)
 }
 func (h Handler) listPage(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -203,11 +214,11 @@ func (h Handler) listPage(w http.ResponseWriter, r *http.Request) {
 	}
 	filter, err := parseTaskFilter(r)
 	if err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	page, e := h.Service.FilteredPage(r.Context(), p, filter)
-	respond(w, page, e)
+	respond(w, r, page, e)
 }
 func (h Handler) summary(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -216,11 +227,11 @@ func (h Handler) summary(w http.ResponseWriter, r *http.Request) {
 	}
 	include, err := includeTeacherHomepage(r)
 	if err != nil {
-		respond(w, nil, err)
+		respond(w, r, nil, err)
 		return
 	}
 	v, e := h.Service.QueueSummaryIncludingTeacherHomepage(r.Context(), p, r.URL.Query().Get("school_id"), include)
-	respond(w, v, e)
+	respondPrivate(w, r, v, e)
 }
 func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -228,7 +239,7 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, e := h.Service.Get(r.Context(), p, r.PathValue("id"))
-	respond(w, v, e)
+	respond(w, r, v, e)
 }
 func (h Handler) submit(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -237,16 +248,16 @@ func (h Handler) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw json.RawMessage
 	if e := decode(w, r, &raw); e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return
 	}
 	in, e := submissionInput(raw)
 	if e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return
 	}
 	v, e := h.Service.Submit(r.Context(), p, r.Header.Get("Idempotency-Key"), in)
-	respond(w, v, e)
+	respond(w, r, v, e)
 }
 func (h Handler) decide(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -255,14 +266,14 @@ func (h Handler) decide(w http.ResponseWriter, r *http.Request) {
 	}
 	var in sdk.Decide
 	if e := decode(w, r, &in); e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return
 	}
 	v, e := h.Service.Decide(r.Context(), p, r.PathValue("id"), r.Header.Get("Idempotency-Key"), m.Decide{
 		Revision: in.Revision,
 		Decision: decisionInput(in.Decision),
 	})
-	respond(w, v, e)
+	respond(w, r, v, e)
 }
 func (h Handler) retry(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -273,11 +284,11 @@ func (h Handler) retry(w http.ResponseWriter, r *http.Request) {
 		Revision int64 `json:"revision"`
 	}
 	if e := decode(w, r, &in); e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return
 	}
 	v, e := h.Service.Retry(r.Context(), p, r.PathValue("id"), r.Header.Get("Idempotency-Key"), in.Revision)
-	respond(w, v, e)
+	respond(w, r, v, e)
 }
 func (h Handler) policy(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -286,11 +297,11 @@ func (h Handler) policy(w http.ResponseWriter, r *http.Request) {
 	}
 	var in m.Policy
 	if e := decode(w, r, &in); e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return
 	}
 	e := h.Service.SetPolicy(r.Context(), p, r.Header.Get("Idempotency-Key"), in)
-	respond(w, map[string]bool{"ok": e == nil}, e)
+	respond(w, r, map[string]bool{"ok": e == nil}, e)
 }
 func (h Handler) health(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -298,7 +309,7 @@ func (h Handler) health(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, e := h.Service.Health(r.Context(), p)
-	respond(w, v, e)
+	respondPrivate(w, r, v, e)
 }
 func (h Handler) previewPolicy(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.principal(w, r)
@@ -307,9 +318,9 @@ func (h Handler) previewPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	var in m.PolicyPreviewInput
 	if e := decode(w, r, &in); e != nil {
-		respond(w, nil, e)
+		respond(w, r, nil, e)
 		return
 	}
 	v, e := h.Service.PreviewPolicy(r.Context(), p, in)
-	respond(w, v, e)
+	respond(w, r, v, e)
 }

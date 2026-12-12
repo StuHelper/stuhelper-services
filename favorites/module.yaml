@@ -61,6 +61,7 @@ scenario_tests:
     - errors_refresh_test.go#TestTypedErrorReasonsAndTitleSnapshotRefresh
     - export_test.go#TestExportOwnFavoritesBoundedPaginationFolderFilterAndIsolation
   FAV-02:
+    - etag_test.go#TestFavoritesFilteredConditionalReadAndClosure
     - canonical_migration_test.go#TestLegacyStoredAliasesUseCanonicalFavoriteIdentity
     - target_filter_test.go#TestFavoritesTargetFilterOwnershipValidationAndPagination
     - http_contract_input_test.go#TestHTTPContractEncodingInputBoundariesAndSDKCompatibility

@@ -59,6 +59,7 @@ scenario_tests:
     - runtime_diagnostics_test.go#TestURIDSNSetupAndDesensitizedDiagnostics
     - target_titles_test.go#TestParentContextCancellationAbortsTargetResolutionWithoutFake200
   NT-05:
+    - etag_test.go#TestNotificationsConditionalETagAndLiveAuth
     - integration_test.go#TestHTTPAuthenticationAndStrictPreferences
     - validation_test.go#TestStrictUTF8ControlAndWhitespaceValidation
     - http_contract_sdk_test.go#TestHTTPRouteMatchingStrictQueryParamsAndSDKTypes

@@ -3,13 +3,14 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/StuHelper/stuhelper-platform/transport"
-	n "github.com/StuHelper/stuhelper-services/notifications"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	n "github.com/StuHelper/stuhelper-services/notifications"
 )
 
 type Handler struct {
@@ -21,21 +22,21 @@ type Handler struct {
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if h.Service == nil || h.Authenticate == nil {
-		failure(w, n.ErrUnavailable)
+		failure(w, r, n.ErrUnavailable)
 		return
 	}
 	owner, e := h.Authenticate(r)
 	if e != nil {
-		failure(w, e)
+		failure(w, r, e)
 		return
 	}
 	if owner == "" {
-		failure(w, n.ErrUnauthenticated)
+		failure(w, r, n.ErrUnauthenticated)
 		return
 	}
 	const prefix = "/api/v1/notifications"
 	if r.URL.Path != prefix && !strings.HasPrefix(r.URL.Path, prefix+"/") {
-		failure(w, n.ErrNotFound)
+		failure(w, r, n.ErrNotFound)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, prefix)
@@ -50,50 +51,50 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && path == "":
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		for k := range query {
 			switch k {
 			case "cursor", "limit", "box", "type", "unread_only":
 			default:
-				failure(w, n.ErrInput)
+				failure(w, r, n.ErrInput)
 				return
 			}
 		}
 		limit := 30
 		if values, ok := query["limit"]; ok {
 			if len(values) != 1 {
-				failure(w, n.ErrInput)
+				failure(w, r, n.ErrInput)
 				return
 			}
 			limit, e = strconv.Atoi(values[0])
 			if e != nil {
-				failure(w, n.ErrInput)
+				failure(w, r, n.ErrInput)
 				return
 			}
 		}
 		cursor := ""
 		if values, ok := query["cursor"]; ok {
 			if len(values) != 1 || (values[0] != "" && strings.TrimSpace(values[0]) == "") {
-				failure(w, n.ErrInput)
+				failure(w, r, n.ErrInput)
 				return
 			}
 			cursor = values[0]
 		}
 		box, ok := singleQuery(query, "box")
 		if !ok {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		kind, ok := singleQuery(query, "type")
 		if !ok {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		unreadOnly, ok := boolQuery(query, "unread_only")
 		if !ok {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		lq := n.ListQuery{
@@ -106,54 +107,54 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Target labels can change independently of the inbox revision.
 		page, err := h.Service.PrepareList(ctx, owner, lq)
 		if err != nil {
-			failure(w, err)
+			failure(w, r, err)
 			return
 		}
 		if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, page.Revision(), false, func() (any, error) { return page.Page() }); err != nil {
-			failure(w, err)
+			failure(w, r, err)
 		}
 		return
 	case r.Method == http.MethodGet && path == "/unread-count":
 		if !emptyQuery(r.URL.RawQuery) {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
 		if revErr != nil {
-			failure(w, revErr)
+			failure(w, r, revErr)
 			return
 		}
 		if okRev {
 			if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 				return h.Service.UnreadSummary(ctx, owner)
 			}); err != nil {
-				failure(w, err)
+				failure(w, r, err)
 			}
 			return
 		}
 		out, e = h.Service.UnreadSummary(ctx, owner)
 	case r.Method == http.MethodGet && path == "/preferences":
 		if !emptyQuery(r.URL.RawQuery) {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
 		if revErr != nil {
-			failure(w, revErr)
+			failure(w, r, revErr)
 			return
 		}
 		if okRev {
 			if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 				return h.Service.Preferences(ctx, owner)
 			}); err != nil {
-				failure(w, err)
+				failure(w, r, err)
 			}
 			return
 		}
 		out, e = h.Service.Preferences(ctx, owner)
 	case r.Method == http.MethodPut && path == "/preferences":
 		if !emptyQuery(r.URL.RawQuery) {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		var in struct {
@@ -163,12 +164,12 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&in) != nil || (!in.Reply.set && !in.Like.set) {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		var extra any
 		if decoder.Decode(&extra) != io.EOF {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		out, e = h.Service.UpdatePreferences(ctx, owner, n.PreferencesUpdate{
@@ -178,35 +179,35 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && path == "/read-all":
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		for k := range query {
 			if k != "box" && k != "type" {
-				failure(w, n.ErrInput)
+				failure(w, r, n.ErrInput)
 				return
 			}
 		}
 		box, ok := singleQuery(query, "box")
 		if !ok {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		kind, ok := singleQuery(query, "type")
 		if !ok {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		out, e = h.Service.MarkAllReadFiltered(ctx, owner, n.ReadFilter{Box: box, Type: kind})
 	case r.Method == http.MethodPost && isSingleRead:
 		if !emptyQuery(r.URL.RawQuery) {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		out, e = h.Service.MarkRead(ctx, owner, readID)
 	case r.Method == http.MethodDelete && singleItemPath(path):
 		if !emptyQuery(r.URL.RawQuery) {
-			failure(w, n.ErrInput)
+			failure(w, r, n.ErrInput)
 			return
 		}
 		out, e = h.Service.Delete(ctx, owner, strings.TrimPrefix(path, "/"))
@@ -215,7 +216,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e = n.ErrNotFound
 	}
 	if e != nil {
-		failure(w, e)
+		failure(w, r, e)
+		return
+	}
+	if r.Method == http.MethodGet {
+		transport.RespondPrivateJSON(w, r, out)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -268,7 +273,7 @@ func emptyQuery(raw string) bool {
 	return err == nil && len(q) == 0
 }
 
-func failure(w http.ResponseWriter, e error) {
+func failure(w http.ResponseWriter, r *http.Request, e error) {
 	code := "unavailable"
 	status := http.StatusServiceUnavailable
 	for _, entry := range []struct {
@@ -281,11 +286,7 @@ func failure(w http.ResponseWriter, e error) {
 			break
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(struct {
-		Code string `json:"code"`
-	}{code})
+	transport.WriteProblemJSON(w, r, status, map[string]string{"code": code})
 }
 
 func singleQuery(q url.Values, name string) (string, bool) {

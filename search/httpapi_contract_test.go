@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	s "github.com/StuHelper/stuhelper-services/search"
-	"github.com/StuHelper/stuhelper-services/search/httpapi"
-	"github.com/StuHelper/stuhelper-services/search/sdk"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	s "github.com/StuHelper/stuhelper-services/search"
+	"github.com/StuHelper/stuhelper-services/search/httpapi"
+	"github.com/StuHelper/stuhelper-services/search/sdk"
 )
 
 // DS-01, DS-04: HTTP handler rejects malformed or unknown query parameters, preserves upstream auth outages vs client aborts, and returns RFC-compliant 405 JSON.
@@ -29,7 +31,7 @@ func TestHTTPQueryParsingAuthFaultsCancellationAndMethodNotAllowed(t *testing.T)
 		},
 	}
 
-	call := func(method, target, user string, ctx context.Context) (*httptest.ResponseRecorder, map[string]string) {
+	call := func(method, target, user string, ctx context.Context) (*httptest.ResponseRecorder, transport.ProblemDetails) {
 		t.Helper()
 		req := httptest.NewRequest(method, target, nil)
 		if ctx != nil {
@@ -40,10 +42,14 @@ func TestHTTPQueryParsingAuthFaultsCancellationAndMethodNotAllowed(t *testing.T)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
-		var body map[string]string
+		var body transport.ProblemDetails
 		if w.Code != http.StatusOK {
 			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 				t.Fatalf("%s %s status=%d returned invalid JSON body %q: %v", method, target, w.Code, w.Body.String(), err)
+			}
+			if w.Header().Get("Content-Type") != "application/problem+json" || w.Header().Get("Cache-Control") != "no-store" ||
+				body.Status != w.Code || body.Type != "about:blank" || body.Title == "" || body.RequestID == "" || body.RequestID != w.Header().Get("X-Request-ID") {
+				t.Fatalf("invalid problem response: %d %v %v", w.Code, w.Header(), body)
 			}
 		}
 		return w, body
@@ -62,40 +68,40 @@ func TestHTTPQueryParsingAuthFaultsCancellationAndMethodNotAllowed(t *testing.T)
 		"/api/v1/search/my-votes?kind=review",
 	} {
 		w, body := call(http.MethodGet, badURL, "u", nil)
-		if w.Code != http.StatusBadRequest || body["code"] != "invalid_input" {
+		if w.Code != http.StatusBadRequest || body.Code != "invalid_input" {
 			t.Fatalf("URL %s expected 400 invalid_input, got %d %v (%s)", badURL, w.Code, body, w.Body.String())
 		}
 	}
 
 	// A-11.2: Non-GET method on known endpoint must return 405 with Allow: GET header and valid JSON body.
 	w, body := call(http.MethodPost, "/api/v1/search", "u", nil)
-	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodGet || body["code"] != "method_not_allowed" {
+	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodGet || body.Code != "method_not_allowed" {
 		t.Fatalf("POST /api/v1/search expected 405 Allow=GET method_not_allowed, got %d Allow=%q body=%v", w.Code, w.Header().Get("Allow"), body)
 	}
 	w, body = call(http.MethodPost, "/api/v1/search/unknown", "u", nil)
-	if w.Code != http.StatusNotFound || body["code"] != "not_found" {
+	if w.Code != http.StatusNotFound || body.Code != "not_found" {
 		t.Fatalf("POST /api/v1/search/unknown expected 404 not_found, got %d body=%v", w.Code, body)
 	}
 
 	// A-05.1: Auth dependency outages and timeouts must not be misreported as 401 unauthenticated.
 	authErr = s.ErrUnavailable
 	w, body = call(http.MethodGet, "/api/v1/search", "u", nil)
-	if w.Code != http.StatusServiceUnavailable || body["code"] != "unavailable" {
+	if w.Code != http.StatusServiceUnavailable || body.Code != "unavailable" {
 		t.Fatalf("auth ErrUnavailable expected 503 unavailable, got %d %v", w.Code, body)
 	}
 	authErr = errors.New("authorization unavailable")
 	w, body = call(http.MethodGet, "/api/v1/search", "u", nil)
-	if w.Code != http.StatusServiceUnavailable || body["code"] != "unavailable" {
+	if w.Code != http.StatusServiceUnavailable || body.Code != "unavailable" {
 		t.Fatalf("platform authorization unavailable expected 503 unavailable, got %d %v", w.Code, body)
 	}
 	authErr = context.DeadlineExceeded
 	w, body = call(http.MethodGet, "/api/v1/search", "u", nil)
-	if w.Code != http.StatusGatewayTimeout || body["code"] != "timeout" {
+	if w.Code != http.StatusGatewayTimeout || body.Code != "timeout" {
 		t.Fatalf("auth DeadlineExceeded expected 504 timeout, got %d %v", w.Code, body)
 	}
 	authErr = errors.New("invalid bearer token")
 	w, body = call(http.MethodGet, "/api/v1/search", "u", nil)
-	if w.Code != http.StatusUnauthorized || body["code"] != "unauthenticated" {
+	if w.Code != http.StatusUnauthorized || body.Code != "unauthenticated" {
 		t.Fatalf("invalid token expected 401 unauthenticated, got %d %v", w.Code, body)
 	}
 	authErr = nil
@@ -104,14 +110,14 @@ func TestHTTPQueryParsingAuthFaultsCancellationAndMethodNotAllowed(t *testing.T)
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	w, body = call(http.MethodGet, "/api/v1/search?q=course", "u", canceledCtx)
-	if w.Code >= 500 || w.Code != 499 || body["code"] != "cancelled" {
+	if w.Code >= 500 || w.Code != 499 || body.Code != "cancelled" {
 		t.Fatalf("client-canceled request expected non-5xx 499 cancelled, got %d %v", w.Code, body)
 	}
 
 	// Internal dependency context cancellation while client request context is still active maps to 503 unavailable.
 	authErr = context.Canceled
 	w, body = call(http.MethodGet, "/api/v1/search?q=course", "u", nil)
-	if w.Code != http.StatusServiceUnavailable || body["code"] != "unavailable" {
+	if w.Code != http.StatusServiceUnavailable || body.Code != "unavailable" {
 		t.Fatalf("internal context.Canceled with live client expected 503 unavailable, got %d %v", w.Code, body)
 	}
 	authErr = nil
@@ -149,7 +155,8 @@ func TestAuthenticatedDenialIsDeclaredAndDecodedOnAllRoutes(t *testing.T) {
 	ctx := t.Context()
 	assertDenied := func(status int, body *sdk.Error) {
 		t.Helper()
-		if status != http.StatusForbidden || body == nil || body.Code != sdk.PermissionDenied {
+		if status != http.StatusForbidden || body == nil || body.Code != sdk.PermissionDenied ||
+			body.Status != status || body.Title != "Forbidden" || body.Type != "about:blank" || body.RequestId == "" {
 			t.Errorf("got status %d, body %+v; want 403 permission_denied", status, body)
 		}
 	}
@@ -157,17 +164,17 @@ func TestAuthenticatedDenialIsDeclaredAndDecodedOnAllRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertDenied(searchResult.StatusCode(), searchResult.GetJSON403())
+	assertDenied(searchResult.StatusCode(), searchResult.GetApplicationproblemJSON403())
 
 	popularResult, err := client.PopularWithResponse(ctx, &sdk.PopularParams{Kind: sdk.PopularParamsKindCourse})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertDenied(popularResult.StatusCode(), popularResult.GetJSON403())
+	assertDenied(popularResult.StatusCode(), popularResult.GetApplicationproblemJSON403())
 
 	votesResult, err := client.MyVotesWithResponse(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertDenied(votesResult.StatusCode(), votesResult.GetJSON403())
+	assertDenied(votesResult.StatusCode(), votesResult.GetApplicationproblemJSON403())
 }

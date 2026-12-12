@@ -3,14 +3,15 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/StuHelper/stuhelper-platform/transport"
-	f "github.com/StuHelper/stuhelper-services/favorites"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/StuHelper/stuhelper-platform/transport"
+	f "github.com/StuHelper/stuhelper-services/favorites"
 )
 
 type Handler struct {
@@ -23,21 +24,21 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if h.Service == nil || h.Authenticate == nil {
-		failure(w, f.ErrUnavailable)
+		failure(w, r, f.ErrUnavailable)
 		return
 	}
 	owner, e := h.Authenticate(r)
 	if e != nil {
-		failure(w, e)
+		failure(w, r, e)
 		return
 	}
 	if owner == "" {
-		failure(w, f.ErrUnauthenticated)
+		failure(w, r, f.ErrUnauthenticated)
 		return
 	}
 	escaped := r.URL.EscapedPath()
 	if !strings.HasPrefix(r.URL.Path, "/api/v1/favorites/") || !strings.HasPrefix(escaped, "/api/v1/favorites/") {
-		failure(w, f.ErrNotFound)
+		failure(w, r, f.ErrNotFound)
 		return
 	}
 	rawParts := strings.Split(strings.TrimPrefix(escaped, "/api/v1/favorites/"), "/")
@@ -45,13 +46,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, p := range rawParts {
 		unescaped, err := url.PathUnescape(p)
 		if err != nil {
-			failure(w, f.ErrInput)
+			failure(w, r, f.ErrInput)
 			return
 		}
 		parts[i] = unescaped
 	}
 	if len(r.Header.Values("Idempotency-Key")) > 1 {
-		failure(w, f.ErrInput)
+		failure(w, r, f.ErrInput)
 		return
 	}
 	key := r.Header.Get("Idempotency-Key")
@@ -60,7 +61,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && len(parts) == 1 {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
-			failure(w, f.ErrInput)
+			failure(w, r, f.ErrInput)
 			return
 		}
 		limit := 30
@@ -69,33 +70,33 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if q.Has("limit") {
 			if len(q["limit"]) != 1 {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			limit, e = strconv.Atoi(q.Get("limit"))
 			if e != nil {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 		}
 		switch parts[0] {
 		case "folders":
 			if !singleQuery(q, "after", "limit") {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			after := q.Get("after")
 			if after == "" && limit >= 1 && limit <= 100 {
 				rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
 				if revErr != nil {
-					failure(w, revErr)
+					failure(w, r, revErr)
 					return
 				}
 				if okRev && rev != "" {
 					if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 						return h.Service.ListFolders(ctx, owner, after, limit)
 					}); err != nil {
-						failure(w, err)
+						failure(w, r, err)
 					}
 					return
 				}
@@ -103,30 +104,30 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out, e = h.Service.ListFolders(ctx, owner, after, limit)
 		case "items":
 			if !singleQuery(q, "after", "limit", "kind", "folder_id", "q", "sort") {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			if len(q.Get("target_ids")) > 80100 {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			targets, ok := parseTargetIDs(r.URL.RawQuery)
 			if !ok {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			filter := f.Filter{TargetIDs: targets, After: q.Get("after"), Limit: limit, FolderID: q.Get("folder_id"), Kind: q.Get("kind"), Query: q.Get("q"), Sort: q.Get("sort")}
 			if filter.After == "" && filter.Limit >= 1 && filter.Limit <= 100 && filter.FolderID == "" && len(filter.TargetIDs) == 0 && (filter.Kind == "" || filter.Kind == "course" || filter.Kind == "teacher" || filter.Kind == "resource") && (filter.Sort == "" || filter.Sort == "newest" || filter.Sort == "name") && filter.Query == "" {
 				rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
 				if revErr != nil {
-					failure(w, revErr)
+					failure(w, r, revErr)
 					return
 				}
 				if okRev && rev != "" {
 					if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
 						return h.Service.List(ctx, owner, filter)
 					}); err != nil {
-						failure(w, err)
+						failure(w, r, err)
 					}
 					return
 				}
@@ -134,7 +135,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out, e = h.Service.List(ctx, owner, filter)
 		case "export":
 			if !singleQuery(q, "folder_id", "kind", "after", "limit") {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			out, e = h.Service.Export(ctx, owner, f.ExportFilter{FolderID: q.Get("folder_id"), Kind: q.Get("kind"), After: q.Get("after"), Limit: limit})
@@ -166,7 +167,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if in.Name == nil {
-				failure(w, f.ErrInput)
+				failure(w, r, f.ErrInput)
 				return
 			}
 			out, e = h.Service.RenameFolder(ctx, owner, key, parts[1], f.Rename{Name: *in.Name, Revision: in.Revision})
@@ -228,10 +229,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e = f.ErrNotFound
 	}
 	if e != nil {
-		failure(w, e)
+		failure(w, r, e)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet && parts[0] != "export" {
+		transport.RespondPrivateJSON(w, r, out)
+		return
+	}
 	_ = json.NewEncoder(w).Encode(out)
 }
 func singleQuery(q url.Values, names ...string) bool {
@@ -284,12 +288,12 @@ func parseTargetIDs(rawQuery string) ([]string, bool) {
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	if len(r.Header.Values("Content-Type")) > 1 {
-		failure(w, f.ErrInput)
+		failure(w, r, f.ErrInput)
 		return f.ErrInput
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		failure(w, f.ErrInput)
+		failure(w, r, f.ErrInput)
 		return f.ErrInput
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 131072))
@@ -302,7 +306,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 		}
 	}
 	if e != nil {
-		failure(w, f.ErrInput)
+		failure(w, r, f.ErrInput)
 	}
 	return e
 }
@@ -324,11 +328,11 @@ func decodeEmpty(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if e != nil {
-		failure(w, f.ErrInput)
+		failure(w, r, f.ErrInput)
 	}
 	return e
 }
-func failure(w http.ResponseWriter, e error) {
+func failure(w http.ResponseWriter, r *http.Request, e error) {
 	code, status := "unavailable", http.StatusServiceUnavailable
 	switch {
 	case errors.Is(e, f.ErrInput):
@@ -346,6 +350,5 @@ func failure(w http.ResponseWriter, e error) {
 		Code   string `json:"code"`
 		Reason string `json:"reason,omitempty"`
 	}{Code: code, Reason: string(f.ErrorReason(e))}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(out)
+	transport.WriteProblemJSON(w, r, status, out)
 }

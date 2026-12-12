@@ -2,12 +2,9 @@ package notifications_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	n "github.com/StuHelper/stuhelper-services/notifications"
-	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
-	"github.com/StuHelper/stuhelper-services/notifications/postgres"
-	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +12,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	n "github.com/StuHelper/stuhelper-services/notifications"
+	"github.com/StuHelper/stuhelper-services/notifications/httpapi"
+	"github.com/StuHelper/stuhelper-services/notifications/postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestCheckRuntimeEnforcesLeastPrivilegeAndOwnership(t *testing.T) {
@@ -200,7 +202,7 @@ func TestURIDSNSetupAndDesensitizedDiagnostics(t *testing.T) {
 		t.Fatalf("unexpected diagnostic events: %v", diagReasons)
 	}
 
-	// HTTP response body only exposes {"code":"unavailable"}.
+	// Database failures expose only the five public problem fields.
 	closedPool := openTestPool(t, cfg)
 	closedPool.Close()
 	brokenSvc, err := n.New(&postgres.Repository{Pool: closedPool}, f.src, n.Config{
@@ -219,7 +221,11 @@ func TestURIDSNSetupAndDesensitizedDiagnostics(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/notifications/"+id+"/read", nil))
-	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"code":"unavailable"}` {
+	var problem map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil || len(problem) != 5 ||
+		rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Content-Type") != "application/problem+json" ||
+		problem["code"] != "unavailable" || problem["status"] != float64(rec.Code) || problem["type"] != "about:blank" ||
+		problem["title"] != "Service Unavailable" || problem["request_id"] == "" || problem["request_id"] != rec.Header().Get("X-Request-ID") {
 		t.Fatalf("unexpected HTTP 503 response: %d %s", rec.Code, rec.Body.String())
 	}
 }

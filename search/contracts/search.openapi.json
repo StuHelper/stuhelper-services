@@ -172,7 +172,7 @@
           "400": {
             "description": "请求参数、游标或分页上限不合法（invalid_input）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -182,7 +182,7 @@
           "401": {
             "description": "请求未携带有效登录身份（unauthenticated）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -192,7 +192,7 @@
           "403": {
             "description": "会话身份通过验证，但当前账号禁止访问，例如已完成注销（permission_denied）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -202,7 +202,7 @@
           "404": {
             "description": "请求路径不存在（not_found）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -220,7 +220,7 @@
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -230,7 +230,7 @@
           "499": {
             "description": "cancelled",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -248,7 +248,7 @@
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -258,7 +258,7 @@
           "504": {
             "description": "查询或回源复核超时（timeout）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -395,7 +395,7 @@
           "400": {
             "description": "榜单类型、游标或分页上限不合法（invalid_input）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -405,7 +405,7 @@
           "401": {
             "description": "请求未携带有效登录身份（unauthenticated）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -415,7 +415,7 @@
           "403": {
             "description": "会话身份通过验证，但当前账号禁止访问，例如已完成注销（permission_denied）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -425,7 +425,7 @@
           "404": {
             "description": "请求路径不存在（not_found）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -443,7 +443,7 @@
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -453,7 +453,7 @@
           "410": {
             "description": "排名快照已过期，刷新以读取最新热榜（snapshot_expired）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -463,7 +463,7 @@
           "499": {
             "description": "cancelled",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -481,7 +481,7 @@
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -491,7 +491,7 @@
           "504": {
             "description": "热门汇总或回源复核超时（timeout）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -550,7 +550,7 @@
           "400": {
             "description": "游标或分页上限不合法（invalid_input）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -560,7 +560,7 @@
           "401": {
             "description": "请求未携带有效登录身份（unauthenticated）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -570,7 +570,7 @@
           "403": {
             "description": "会话身份通过验证，但当前账号禁止访问，例如已完成注销（permission_denied）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -580,7 +580,7 @@
           "404": {
             "description": "请求路径不存在（not_found）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -598,7 +598,7 @@
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -608,7 +608,7 @@
           "499": {
             "description": "cancelled",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -626,7 +626,7 @@
               }
             },
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -636,7 +636,7 @@
           "504": {
             "description": "投票查询或权限复核超时（timeout）。",
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
@@ -877,10 +877,32 @@
               "snapshot_expired"
             ],
             "description": "稳定错误码，供客户端区分无有效登录会话、有效会话被拒绝及其他查询失败。"
+          },
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
           }
         },
         "required": [
-          "code"
+          "code",
+          "type",
+          "title",
+          "status",
+          "request_id"
         ],
         "description": "稳定错误响应体，供客户端映射多语言文案与无障碍状态提示。"
       }

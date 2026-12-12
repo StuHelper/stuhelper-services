@@ -91,7 +91,7 @@ func TestErrorCodeEnumRetryAfterAndPopularWindowDays(t *testing.T) {
 		t.Fatalf("expected ErrIndexBuilding wrapping ErrUnavailable, got %v", goErr)
 	}
 	notReadyRes, err := client.SearchWithResponse(ctx, nil)
-	if err != nil || notReadyRes.StatusCode() != http.StatusServiceUnavailable || notReadyRes.JSON503 == nil || notReadyRes.JSON503.Code != sdk.IndexBuilding {
+	if err != nil || notReadyRes.StatusCode() != http.StatusServiceUnavailable || notReadyRes.ApplicationproblemJSON503 == nil || notReadyRes.ApplicationproblemJSON503.Code != sdk.IndexBuilding {
 		t.Fatalf("expected 503 index_building, got err=%v status=%d body=%s", err, notReadyRes.StatusCode(), string(notReadyRes.Body))
 	}
 	if notReadyRes.HTTPResponse.Header.Get("Retry-After") != "10" {
@@ -99,7 +99,7 @@ func TestErrorCodeEnumRetryAfterAndPopularWindowDays(t *testing.T) {
 	}
 
 	notReadyPop, err := client.PopularWithResponse(ctx, &sdk.PopularParams{Kind: sdk.PopularParamsKindCourse})
-	if err != nil || notReadyPop.StatusCode() != http.StatusServiceUnavailable || notReadyPop.JSON503 == nil || notReadyPop.JSON503.Code != sdk.IndexBuilding {
+	if err != nil || notReadyPop.StatusCode() != http.StatusServiceUnavailable || notReadyPop.ApplicationproblemJSON503 == nil || notReadyPop.ApplicationproblemJSON503.Code != sdk.IndexBuilding {
 		t.Fatalf("expected popular 503 index_building, got err=%v status=%d", err, notReadyPop.StatusCode())
 	}
 
@@ -124,7 +124,7 @@ func TestErrorCodeEnumRetryAfterAndPopularWindowDays(t *testing.T) {
 	add(t, svc, f, doc("catalog", "course", "c1"))
 	f.fail = true
 	unavailRes, err := client.SearchWithResponse(ctx, nil)
-	if err != nil || unavailRes.StatusCode() != http.StatusServiceUnavailable || unavailRes.JSON503 == nil || unavailRes.JSON503.Code != sdk.Unavailable {
+	if err != nil || unavailRes.StatusCode() != http.StatusServiceUnavailable || unavailRes.ApplicationproblemJSON503 == nil || unavailRes.ApplicationproblemJSON503.Code != sdk.Unavailable {
 		t.Fatalf("expected 503 unavailable, got %v %d", err, unavailRes.StatusCode())
 	}
 	if unavailRes.HTTPResponse.Header.Get("Retry-After") != "5" {
@@ -134,7 +134,7 @@ func TestErrorCodeEnumRetryAfterAndPopularWindowDays(t *testing.T) {
 
 	badLimit := 101
 	badRes, err := client.SearchWithResponse(ctx, &sdk.SearchParams{Limit: &badLimit})
-	if err != nil || badRes.StatusCode() != http.StatusBadRequest || badRes.JSON400 == nil || badRes.JSON400.Code != sdk.InvalidInput {
+	if err != nil || badRes.StatusCode() != http.StatusBadRequest || badRes.ApplicationproblemJSON400 == nil || badRes.ApplicationproblemJSON400.Code != sdk.InvalidInput {
 		t.Fatalf("expected 400 invalid_input, got %v %d", err, badRes.StatusCode())
 	}
 	if badRes.HTTPResponse.Header.Get("Retry-After") != "" {

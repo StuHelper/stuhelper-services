@@ -83,7 +83,7 @@ func TestHTTPRouteMatchingStrictQueryParamsAndSDKTypes(t *testing.T) {
 	}
 
 	// 3. Generated Go SDK contract: Notification.Id (UUID) passes directly to MarkReadWithResponse,
-	// Notification.Count is int64, writes return the unread summary, and 403 maps to JSON403.
+	// Notification.Count is int64, writes return the unread summary, and 403 maps to ApplicationproblemJSON403.
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
@@ -146,7 +146,7 @@ func TestHTTPRouteMatchingStrictQueryParamsAndSDKTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	forbidResp, err := forbiddenClient.ListNotificationsWithResponse(ctx, nil)
-	if err != nil || forbidResp.StatusCode() != http.StatusForbidden || forbidResp.JSON403 == nil || forbidResp.JSON403.Code != "forbidden" {
+	if err != nil || forbidResp.StatusCode() != http.StatusForbidden || forbidResp.ApplicationproblemJSON403 == nil || forbidResp.ApplicationproblemJSON403.Code != "forbidden" {
 		t.Fatalf("SDK 403 handling failed: status=%d body=%s err=%v", forbidResp.StatusCode(), string(forbidResp.Body), err)
 	}
 

@@ -94,7 +94,7 @@ func TestTypedErrorReasonsAndTitleSnapshotRefresh(t *testing.T) {
 
 	// 1. default_folder_protected (403)
 	delDef, err := alice.DeleteFolderWithResponse(ctx, defFolder.Id, &sdk.DeleteFolderParams{IdempotencyKey: "del-def"}, sdk.Revision{Revision: 1})
-	if err != nil || delDef.StatusCode() != http.StatusForbidden || delDef.JSON403 == nil || delDef.JSON403.Code != sdk.Forbidden || delDef.JSON403.Reason == nil || *delDef.JSON403.Reason != sdk.DefaultFolderProtected {
+	if err != nil || delDef.StatusCode() != http.StatusForbidden || delDef.ApplicationproblemJSON403 == nil || delDef.ApplicationproblemJSON403.Code != sdk.Forbidden || delDef.ApplicationproblemJSON403.Reason == nil || *delDef.ApplicationproblemJSON403.Reason != sdk.DefaultFolderProtected {
 		t.Fatal("expected default_folder_protected", err, delDef)
 	}
 
@@ -104,15 +104,15 @@ func TestTypedErrorReasonsAndTitleSnapshotRefresh(t *testing.T) {
 		t.Fatal(err, f1)
 	}
 	dupFolder, err := alice.CreateFolderWithResponse(ctx, &sdk.CreateFolderParams{IdempotencyKey: "cf-dup"}, sdk.Name{Name: "专业选修"})
-	if err != nil || dupFolder.StatusCode() != http.StatusConflict || dupFolder.JSON409 == nil || dupFolder.JSON409.Code != sdk.Conflict || dupFolder.JSON409.Reason == nil || *dupFolder.JSON409.Reason != sdk.FolderNameConflict {
+	if err != nil || dupFolder.StatusCode() != http.StatusConflict || dupFolder.ApplicationproblemJSON409 == nil || dupFolder.ApplicationproblemJSON409.Code != sdk.Conflict || dupFolder.ApplicationproblemJSON409.Reason == nil || *dupFolder.ApplicationproblemJSON409.Reason != sdk.FolderNameConflict {
 		t.Fatal("expected folder_name_conflict", err, dupFolder)
 	}
 	idemConflict, err := alice.CreateFolderWithResponse(ctx, &sdk.CreateFolderParams{IdempotencyKey: "cf-1"}, sdk.Name{Name: "不同名称"})
-	if err != nil || idemConflict.StatusCode() != http.StatusConflict || idemConflict.JSON409 == nil || idemConflict.JSON409.Reason == nil || *idemConflict.JSON409.Reason != sdk.IdempotencyConflict {
+	if err != nil || idemConflict.StatusCode() != http.StatusConflict || idemConflict.ApplicationproblemJSON409 == nil || idemConflict.ApplicationproblemJSON409.Reason == nil || *idemConflict.ApplicationproblemJSON409.Reason != sdk.IdempotencyConflict {
 		t.Fatal("expected idempotency_conflict", err, idemConflict)
 	}
 	revConflict, err := alice.RenameFolderWithResponse(ctx, f1.JSON200.Id, &sdk.RenameFolderParams{IdempotencyKey: "rn-stale"}, sdk.Rename{Name: "新名称", Revision: 99})
-	if err != nil || revConflict.StatusCode() != http.StatusConflict || revConflict.JSON409 == nil || revConflict.JSON409.Reason == nil || *revConflict.JSON409.Reason != sdk.RevisionConflict {
+	if err != nil || revConflict.StatusCode() != http.StatusConflict || revConflict.ApplicationproblemJSON409 == nil || revConflict.ApplicationproblemJSON409.Reason == nil || *revConflict.ApplicationproblemJSON409.Reason != sdk.RevisionConflict {
 		t.Fatal("expected revision_conflict", err, revConflict)
 	}
 
@@ -130,7 +130,7 @@ func TestTypedErrorReasonsAndTitleSnapshotRefresh(t *testing.T) {
 		TargetId: "math101",
 		FolderId: &folderID,
 	})
-	if err != nil || mismatch.StatusCode() != http.StatusConflict || mismatch.JSON409 == nil || mismatch.JSON409.Reason == nil || *mismatch.JSON409.Reason != sdk.FolderMismatch {
+	if err != nil || mismatch.StatusCode() != http.StatusConflict || mismatch.ApplicationproblemJSON409 == nil || mismatch.ApplicationproblemJSON409.Reason == nil || *mismatch.ApplicationproblemJSON409.Reason != sdk.FolderMismatch {
 		t.Fatal("expected folder_mismatch", err, mismatch)
 	}
 
@@ -180,7 +180,7 @@ func TestTypedErrorReasonsAndTitleSnapshotRefresh(t *testing.T) {
 		Kind:     sdk.AddKindCourse,
 		TargetId: "new-course",
 	})
-	if err != nil || deniedAdd.StatusCode() != http.StatusForbidden || deniedAdd.JSON403 == nil || deniedAdd.JSON403.Reason == nil || *deniedAdd.JSON403.Reason != sdk.AdmissionRequired {
+	if err != nil || deniedAdd.StatusCode() != http.StatusForbidden || deniedAdd.ApplicationproblemJSON403 == nil || deniedAdd.ApplicationproblemJSON403.Reason == nil || *deniedAdd.ApplicationproblemJSON403.Reason != sdk.AdmissionRequired {
 		t.Fatal("expected admission_required", err, deniedAdd)
 	}
 
@@ -212,7 +212,7 @@ func TestTypedErrorReasonsAndTitleSnapshotRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	closedRes, err := bob.ListFoldersWithResponse(ctx, &sdk.ListFoldersParams{})
-	if err != nil || closedRes.StatusCode() != http.StatusForbidden || closedRes.JSON403 == nil || closedRes.JSON403.Reason == nil || *closedRes.JSON403.Reason != sdk.OwnerClosed {
+	if err != nil || closedRes.StatusCode() != http.StatusForbidden || closedRes.ApplicationproblemJSON403 == nil || closedRes.ApplicationproblemJSON403.Reason == nil || *closedRes.ApplicationproblemJSON403.Reason != sdk.OwnerClosed {
 		t.Fatal("expected owner_closed", err, closedRes)
 	}
 }

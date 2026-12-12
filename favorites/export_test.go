@@ -218,7 +218,7 @@ func TestExportOwnFavoritesBoundedPaginationFolderFilterAndIsolation(t *testing.
 	if err := x.s.CloseOwner(ctx, "bob", "44444444-4444-4444-8444-444444444444"); err != nil {
 		t.Fatal(err)
 	}
-	if closedRes, err := bob.ExportFavoritesWithResponse(ctx, &sdk.ExportFavoritesParams{}); err != nil || closedRes.StatusCode() != http.StatusForbidden || closedRes.JSON403 == nil || closedRes.JSON403.Reason == nil || *closedRes.JSON403.Reason != sdk.OwnerClosed {
+	if closedRes, err := bob.ExportFavoritesWithResponse(ctx, &sdk.ExportFavoritesParams{}); err != nil || closedRes.StatusCode() != http.StatusForbidden || closedRes.ApplicationproblemJSON403 == nil || closedRes.ApplicationproblemJSON403.Reason == nil || *closedRes.ApplicationproblemJSON403.Reason != sdk.OwnerClosed {
 		t.Fatal(err, closedRes)
 	}
 }

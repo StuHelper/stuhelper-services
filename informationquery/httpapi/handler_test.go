@@ -5,11 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/StuHelper/stuhelper-platform/account"
-	"github.com/StuHelper/stuhelper-platform/admin"
-	iq "github.com/StuHelper/stuhelper-services/informationquery"
-	"github.com/StuHelper/stuhelper-services/informationquery/httpapi"
-	"github.com/StuHelper/stuhelper-services/informationquery/sdk"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -18,6 +13,13 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/StuHelper/stuhelper-platform/account"
+	"github.com/StuHelper/stuhelper-platform/admin"
+	"github.com/StuHelper/stuhelper-platform/transport"
+	iq "github.com/StuHelper/stuhelper-services/informationquery"
+	"github.com/StuHelper/stuhelper-services/informationquery/httpapi"
+	"github.com/StuHelper/stuhelper-services/informationquery/sdk"
 )
 
 func TestStrictHTTPAndTrustedIdentity(t *testing.T) {
@@ -753,9 +755,17 @@ func TestLiveSettingsSDKAndRevisionConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	current, err := client.GetInformationQuerySettingsWithResponse(ctx)
+	current, err := client.GetInformationQuerySettingsWithResponse(ctx, nil)
 	if err != nil || current.StatusCode() != 200 || current.JSON200 == nil || current.JSON200.Revision != "0" || current.JSON200.RetentionMonths != 12 {
 		t.Fatalf("failed to read effective defaults: %v", err)
+	}
+	if current.Headers200 == nil || current.Headers200.ETag == nil {
+		t.Fatal("missing settings ETag")
+	}
+	hit, err := client.GetInformationQuerySettingsWithResponse(ctx, &sdk.GetInformationQuerySettingsParams{IfNoneMatch: current.Headers200.ETag})
+	if err != nil || hit.StatusCode() != 304 || len(hit.Body) != 0 || hit.Headers304 == nil ||
+		hit.Headers304.ETag == nil || *hit.Headers304.ETag != *current.Headers200.ETag {
+		t.Fatalf("settings conditional request: %v %+v", err, hit)
 	}
 	params := sdk.ReplaceInformationQuerySettingsParams{IdempotencyKey: "new-change"}
 	body := sdk.InformationQuerySettingsUpdate{ExpectedRevision: "0", PrunePaused: true, RetentionMonths: 12}
@@ -765,7 +775,47 @@ func TestLiveSettingsSDKAndRevisionConflict(t *testing.T) {
 	}
 	params.IdempotencyKey = "existing-key"
 	conflict, err := client.ReplaceInformationQuerySettingsWithResponse(ctx, &params, body)
-	if err != nil || conflict.StatusCode() != 409 || conflict.JSON409 == nil || conflict.JSON409.Code != "conflict" {
+	if err != nil || conflict.StatusCode() != 409 || conflict.ApplicationproblemJSON409 == nil || conflict.ApplicationproblemJSON409.Code != "conflict" ||
+		conflict.ApplicationproblemJSON409.Status != 409 || conflict.ApplicationproblemJSON409.RequestId == "" {
 		t.Fatalf("revision conflict not exposed: %v", err)
+	}
+}
+
+func TestInformationQuerySettingsRevalidateAccessAndEffectiveValues(t *testing.T) {
+	auth := mapAuth{"information-query.settings.manage": true}
+	service := &iq.Service{Auth: auth, Settings: liveTestSettings{}}
+	h := httpapi.Handler{
+		Service: service,
+		Identity: func(*http.Request) (account.Principal, iq.Delivery, string) {
+			return account.Principal{Issuer: "test", Subject: "operator"}, iq.Delivery{Channel: "admin"}, "req-settings"
+		},
+	}
+	read := func(tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/information-query/admin/settings", nil)
+		r.Header.Set("If-None-Match", tag)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	first := read("")
+	tag := first.Header().Get("ETag")
+	if first.Code != 200 || tag == "" || first.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatal(first.Code, first.Header(), first.Body)
+	}
+	if hit := read(tag); hit.Code != 304 || hit.Body.Len() != 0 || hit.Header().Get("ETag") != tag {
+		t.Fatal(hit.Code, hit.Header(), hit.Body)
+	}
+	// Host configuration can change even when the persisted revision is stable.
+	service.BotConfigured = true
+	next := read(tag)
+	if next.Code != 200 || next.Header().Get("ETag") == "" || next.Header().Get("ETag") == tag || !strings.Contains(next.Body.String(), `"bot_configured":true`) {
+		t.Fatal(next.Code, next.Header(), next.Body)
+	}
+	auth["information-query.settings.manage"] = false
+	denied := read(next.Header().Get("ETag"))
+	var problem transport.ProblemDetails
+	if err := json.Unmarshal(denied.Body.Bytes(), &problem); err != nil || denied.Code != 403 || problem.Status != 403 || problem.RequestID == "" ||
+		denied.Header().Get("Content-Type") != "application/problem+json" || denied.Header().Get("ETag") != "" || denied.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(err, denied.Code, denied.Header(), denied.Body)
 	}
 }

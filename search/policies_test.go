@@ -155,6 +155,16 @@ func TestSearchPopularCachePolicyAndConditionalETag(t *testing.T) {
 		if w2.Code != http.StatusNotModified || w2.Body.Len() != 0 {
 			t.Fatalf("conditional GET %s expected 304 empty body, got %d len=%d", target, w2.Code, w2.Body.Len())
 		}
+		// Visibility can change while the user and the index revision are unchanged.
+		baseSrc.denied["alice/"+c1.Target.ID] = true
+		hidden := httptest.NewRecorder()
+		h.ServeHTTP(hidden, req2)
+		delete(baseSrc.denied, "alice/"+c1.Target.ID)
+		var page s.Page
+		if err := json.Unmarshal(hidden.Body.Bytes(), &page); err != nil || hidden.Code != http.StatusOK || len(page.Items) != 0 ||
+			hidden.Header().Get("ETag") == "" || hidden.Header().Get("ETag") == w1.Header().Get("ETag") {
+			t.Fatal(target, err, hidden.Code, hidden.Header(), hidden.Body)
+		}
 		denied = true
 		req3 := httptest.NewRequest(http.MethodGet, target, nil)
 		req3.Header.Set("If-None-Match", w1.Header().Get("ETag"))
