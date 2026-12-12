@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"github.com/StuHelper/stuhelper-platform/cache"
 	"github.com/google/uuid"
 	"slices"
 	"strings"
@@ -16,7 +18,13 @@ import (
 
 var _ Consumer = (*Service)(nil)
 
+type inboxKey struct {
+	owner, revision string
+	query           ListQuery
+}
+
 type Service struct {
+	inbox    *cache.ReadThroughCache[inboxKey, []Notification]
 	repo     Repository
 	resolver Resolver
 	config   Config
@@ -32,7 +40,7 @@ func New(repo Repository, resolver Resolver, config Config, now func() time.Time
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{repo, resolver, config, now}, nil
+	return &Service{repo: repo, resolver: resolver, config: config, now: now, inbox: cache.New[inboxKey, []Notification](256, 30*time.Second)}, nil
 }
 
 type ownerRevisionReader interface {
@@ -161,65 +169,113 @@ func (s *Service) Consume(ctx context.Context, d Event) (res Result, retErr erro
 	return s.repo.Consume(ctx, d, digest, s.now, window.aggregation)
 }
 
+// ListSnapshot holds one live resolution of the notifications and their targets.
+type ListSnapshot struct {
+	items []Notification
+	next  *Cursor
+}
+
+// Revision includes delivery state and the live presentation of every target.
+// Notification identity and original event fields are immutable.
+func (p ListSnapshot) Revision() string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%v\n", p.next)
+	for _, item := range p.items {
+		fmt.Fprintf(h, "%q %d %s %v %q %q\n", item.ID, item.Count, item.UpdatedAt.Format(time.RFC3339Nano), item.ReadAt, item.TargetStatus, item.TitleParams)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 func (s *Service) ListFiltered(ctx context.Context, owner string, q ListQuery) (Page, error) {
+	snapshot, err := s.PrepareList(ctx, owner, q)
+	if err != nil {
+		return Page{}, err
+	}
+	return snapshot.Page()
+}
+
+func (p ListSnapshot) Page() (Page, error) {
+	out := Page{Items: p.items}
+	if p.next != nil {
+		b, err := json.Marshal(p.next)
+		if err != nil {
+			return Page{}, ErrUnavailable
+		}
+		out.NextCursor = base64.RawURLEncoding.EncodeToString(b)
+	}
+	return out, nil
+}
+
+func (s *Service) PrepareList(ctx context.Context, owner string, q ListQuery) (ListSnapshot, error) {
 	if e := ownerOK(owner); e != nil {
-		return Page{}, e
+		return ListSnapshot{}, e
 	}
 	if q.Limit < 1 || q.Limit > 100 || len(q.Cursor) > 1024 {
-		return Page{}, ErrInput
+		return ListSnapshot{}, ErrInput
 	}
 	if q.Box != "" && !validBox(q.Box) {
-		return Page{}, ErrInput
+		return ListSnapshot{}, ErrInput
 	}
 	if q.Type != "" && !validNotificationType(q.Type) {
-		return Page{}, ErrInput
+		return ListSnapshot{}, ErrInput
 	}
 	var cursor Cursor
 	if q.Cursor != "" {
 		b, e := base64.RawURLEncoding.DecodeString(q.Cursor)
 		if e != nil {
-			return Page{}, ErrInput
+			return ListSnapshot{}, ErrInput
 		}
 		dec := json.NewDecoder(strings.NewReader(string(b)))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&cursor) != nil {
-			return Page{}, ErrInput
+			return ListSnapshot{}, ErrInput
 		}
 		if cursor.UpdatedAt.IsZero() {
-			return Page{}, ErrInput
+			return ListSnapshot{}, ErrInput
 		}
 		id, e := parseUUID(cursor.ID)
 		if e != nil {
-			return Page{}, ErrInput
+			return ListSnapshot{}, ErrInput
 		}
 		cursor.ID = id
 		if cursor.Box != q.Box || cursor.Type != q.Type || cursor.UnreadOnly != q.UnreadOnly {
-			return Page{}, ErrInput
+			return ListSnapshot{}, ErrInput
 		}
 	}
 	window, e := s.durations(ctx)
 	if e != nil {
-		return Page{}, e
+		return ListSnapshot{}, e
 	}
-	rows, e := s.repo.ListFiltered(ctx, owner, q, cursor, q.Limit+1, window.cutoffs(s.now().UTC()))
+	cutoffs := window.cutoffs(s.now().UTC())
+	load := func(call context.Context) ([]Notification, error) {
+		return s.repo.ListFiltered(call, owner, q, cursor, q.Limit+1, cutoffs)
+	}
+	var rows []Notification
+	if repo, ok := s.repo.(ownerRevisionReader); ok && q.Cursor == "" {
+		rev, err := repo.OwnerRevision(ctx, owner, cutoffs)
+		if err != nil {
+			return ListSnapshot{}, err
+		}
+		rows, e = s.inbox.Get(ctx, inboxKey{owner, rev, q}, load)
+		rows = slices.Clone(rows)
+	} else {
+		rows, e = load(ctx)
+	}
 	if e != nil {
-		return Page{}, e
+		return ListSnapshot{}, e
 	}
-	out := Page{Items: rows}
+	out := ListSnapshot{items: rows}
 	if len(rows) > q.Limit {
-		out.Items = rows[:q.Limit]
-		last := out.Items[q.Limit-1]
-		b, _ := json.Marshal(Cursor{
-			UpdatedAt: last.UpdatedAt, ID: last.ID, Box: q.Box, Type: q.Type,
-			UnreadOnly: q.UnreadOnly,
-		})
-		out.NextCursor = base64.RawURLEncoding.EncodeToString(b)
+		out.items = rows[:q.Limit]
+		last := out.items[q.Limit-1]
+		out.next = &Cursor{UpdatedAt: last.UpdatedAt, ID: last.ID, Box: q.Box, Type: q.Type, UnreadOnly: q.UnreadOnly}
 	}
-	if e = s.resolvePage(ctx, owner, out.Items); e != nil {
-		return Page{}, e
+	if err := s.resolvePage(ctx, owner, out.items); err != nil {
+		return ListSnapshot{}, err
 	}
 	return out, nil
 }
+
 func (s *Service) UnreadSummary(ctx context.Context, owner string) (UnreadSummary, error) {
 	if e := ownerOK(owner); e != nil {
 		return UnreadSummary{}, e

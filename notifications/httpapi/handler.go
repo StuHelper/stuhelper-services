@@ -103,22 +103,16 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Type:       kind,
 			UnreadOnly: unreadOnly,
 		}
-		if cursor == "" && limit >= 1 && limit <= 100 && (box == "" || box == "interaction" || box == "review" || box == "verification" || box == "system") && (kind == "" || kind == "interaction" || kind == "business" || kind == "security" || kind == "account") {
-			rev, okRev, revErr := h.Service.OwnerRevision(ctx, owner)
-			if revErr != nil {
-				failure(w, revErr)
-				return
-			}
-			if okRev {
-				if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, rev, false, func() (any, error) {
-					return h.Service.ListFiltered(ctx, owner, lq)
-				}); err != nil {
-					failure(w, err)
-				}
-				return
-			}
+		// Target labels can change independently of the inbox revision.
+		page, err := h.Service.PrepareList(ctx, owner, lq)
+		if err != nil {
+			failure(w, err)
+			return
 		}
-		out, e = h.Service.ListFiltered(ctx, owner, lq)
+		if err := transport.RespondConditionalRevision(w, r, r.URL.Path+"\x00"+owner+"\x00"+r.URL.RawQuery, page.Revision(), false, func() (any, error) { return page.Page() }); err != nil {
+			failure(w, err)
+		}
+		return
 	case r.Method == http.MethodGet && path == "/unread-count":
 		if !emptyQuery(r.URL.RawQuery) {
 			failure(w, n.ErrInput)

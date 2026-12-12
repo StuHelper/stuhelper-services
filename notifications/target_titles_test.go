@@ -370,3 +370,31 @@ func TestCommunityReplyNotificationResolvesCurrentPostAndKeepsIdentitiesPrivate(
 		t.Fatalf("restricted notification target: %+v, %v", page, err)
 	}
 }
+
+func TestNotificationETagTracksResolvedTitle(t *testing.T) {
+	f := setup(t)
+	batch := &titleBatch{state: "accessible", name: "Initial"}
+	var err error
+	f.s, err = n.New(&postgres.Repository{Pool: f.adminPool}, batch, n.Config{ReadRetention: 24 * time.Hour, UnreadRetention: 24 * time.Hour, AggregationWindow: time.Hour, CleanupBatch: 2, ResolveTimeout: time.Second}, func() time.Time { return f.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	deliver(t, f, delivery("rename", "business"))
+	h := httpapi.Handler{Service: f.s, Authenticate: func(*http.Request) (string, error) { return "alice", nil }}
+	read := func(etag string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/v1/notifications", nil)
+		req.Header.Set("If-None-Match", etag)
+		h.ServeHTTP(w, req)
+		return w
+	}
+	first := read("")
+	if first.Code != 200 || !strings.Contains(first.Body.String(), "Initial") {
+		t.Fatal(first.Body.String())
+	}
+	batch.name = "Updated"
+	second := read(first.Header().Get("ETag"))
+	if second.Code != 200 || !strings.Contains(second.Body.String(), "Updated") {
+		t.Fatalf("renamed target: %d", second.Code)
+	}
+}

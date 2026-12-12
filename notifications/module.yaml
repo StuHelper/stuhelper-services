@@ -79,6 +79,7 @@ scenario_tests:
     - closure_maintenance_test.go#TestClosureMarkerExpiresFromDurableCompletion
     - closure_maintenance_test.go#TestDelayedDeliveryAndAccountClosureShareRecipientLock
   NT-07:
+    - target_titles_test.go#TestNotificationETagTracksResolvedTitle
     - target_titles_test.go#TestNotificationNamesAreCurrentBoundedAndNeverPersisted
     - target_titles_test.go#TestCommentContextIDAndReasonCodeReadBehavior
     - title_catalog_test.go#TestTitleCatalogAdmissionAndRejectedWrites
