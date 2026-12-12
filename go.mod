@@ -7,7 +7,7 @@ require (
 	github.com/StuHelper/stuhelper-platform v0.1.1-0.20261212145204-03feb3d06673
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/oapi-codegen/runtime v1.9.1
+	github.com/oapi-codegen/runtime v1.10.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	golang.org/x/text v0.44.0
 )
